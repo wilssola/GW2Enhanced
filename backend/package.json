@@ -9,6 +9,6 @@
     "wrangler": "wrangler"
   },
   "devDependencies": {
-    "wrangler": "4.162.0"
+    "wrangler": "4.169.0"
   }
 }
