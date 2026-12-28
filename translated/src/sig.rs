@@ -76,7 +76,7 @@ pub const CACHETICK: Site = Site {
 /// Rebuild of the UI with the current language (refresh).
 pub const FRAME_REBUILD: Site = Site {
     name: "frame_rebuild",
-    sig: "48 89 5C 24 08 57 48 83 EC 20 F6 05 ?? ?? ?? ?? 01 8B DA 8B F9 75 19 41 B8 01 0A 00 00 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ??",
+    sig: "48 89 5C 24 08 57 48 83 EC 20 F6 05 ?? ?? ?? ?? 01 8B DA 8B F9 75 19 41 B8 03 0A 00 00 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ??",
 };
 
 /// Message handler of the chat control (creates and destroys the tabs).
@@ -121,7 +121,7 @@ pub const CTL_SET_TEXT: Site = Site {
 /// Sends a message to a control (`fn(control, message, a, b)`).
 pub const CTL_SEND: Site = Site {
     name: "control send",
-    sig: "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 49 8B F1 49 8B E8 8B DA 8B F9 85 C9 75 19 41 B8 1A 0F 00 00",
+    sig: "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 49 8B F1 49 8B E8 8B DA 8B F9 85 C9 75 19 41 B8 1C 0F 00 00",
 };
 
 /// Child control by index.
