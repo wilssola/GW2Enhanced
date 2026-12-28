@@ -234,8 +234,9 @@ The Graphics feature works **inside the game's own renderer**. It hooks the Dire
 its passes, and works between them: it sees the scene and the engine's own depth buffer **before the UI is drawn**,
 so its effects never touch the interface and use real scene depth. It makes **real HDR** possible by creating the
 scene's render targets as 16-bit floating point instead of 8 bits, so fire, spells and the sun can be brighter than
-white all the way to an HDR monitor. It needs **no neural network** and no vendor-specific API: plain Direct3D 11
-shaders, on any graphics card the game runs on. Every effect has its own switch, and it is designed to run next to
+white all the way to an HDR monitor. The effects need **no neural network** and no vendor-specific API: plain Direct3D 11
+shaders, on any graphics card the game runs on. The one exception is optional and off by default: [DLAA and
+DLSS](graphics/docs/dlaa-dlss.md) for NVIDIA RTX cards. Every effect has its own switch, and it is designed to run next to
 ReShade.
 
 | | GW2 Enhanced Graphics | [ReShade](https://reshade.me) (presets such as [Elora's](https://alteredm1nd.github.io/gw2-reshade-eloras-personal-presets)) | [RenoDX](https://github.com/clshortfuse/renodx) | [GW2Hook](https://04348.github.io/Gw2Hook) | [d912pxy](https://github.com/megai2/d912pxy) | [NVIDIA DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss-5-3d-guided-neural-rendering/) |
@@ -258,7 +259,8 @@ Notes on the table:
   DirectX 9 renderer ([ArenaNet, system requirements](https://guildwars2.com/en/news/guild-wars-2-minimum-system-requirements-update)).
 - DLSS 5 (announced March 2026) is an AI model that adds lighting and material detail at the end of the pipeline,
   from a frame's colour and motion vectors plus engine data; game developers must build it in, and it needs a
-  GeForce RTX 50 series card. GW2 has no native DLSS or FSR upscaling. GW2 Enhanced does not upscale and does not use
+  GeForce RTX 50 series card. GW2 has no native DLSS or FSR upscaling. The optional [DLAA and DLSS](graphics/docs/dlaa-dlss.md)
+  of GW2 Enhanced are another thing: antialiasing and upscaling, on any GeForce RTX card. Nothing else of the graphics uses
   AI at run time.
 - Performance: the extra passes are small (most effects are estimated well under a millisecond at 3440x1440 on a
   mid-range GPU; in-game profiling is still to be done), and an effect switched off (strength 0) adds no passes at all.

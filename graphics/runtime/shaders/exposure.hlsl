@@ -4,6 +4,7 @@
 // linear = c * c) BEFORE the exposure is applied (no feedback loop). One triangle per draw, no input layout, no read-back.
 //
 //   ps_lum        scene (+ depth) -> L0 at 1/4: x = mean luminance (linear) of the valid pixels of the 4x4 block, y = valid share.
+//                 The blocks are pixels of the screen: a scene drawn smaller is read as if it were enlarged (c4).
 //                 A pixel is invalid when the depth says sky (<= 0, NaN, inf, huge): the sky is ignored.
 //   ps_down_lin   L0 -> L1 at 1/8: x = log2 of the mean luminance (valid weighted), y = valid share.
 //   ps_down_log   L1 -> L2 at 1/16 (the analysis level): the same in the log domain.
@@ -17,7 +18,8 @@
 // b0:  c0 = x target luminance (linear, 1 = SDR white), y EV range when darkening, z EV range when brightening, w strength
 //      c1 = x time constant when the scene gets brighter (s), y when it gets darker (s), z frame time (s), w 1 = jump (no smoothing)
 //      c2 = x centre weight (0..1), y SDR clamp (> 0.5), z share of the brightest weight left out, w 0
-//      c3 = x blur range sigma (EV), y = blur step in texels along x, z along y, w 0
+//      c3 = x blur range sigma (EV), y = blur step in texels along x, z along y, w 1 = second blur pass
+//      c4 = xy size the scene has on the screen, zw 0
 // Slots: t0 scene, t10 depth, t11 first input, t12 second input.
 
 cbuffer params : register(b0)
@@ -26,6 +28,7 @@ cbuffer params : register(b0)
     float4 c1;
     float4 c2;
     float4 c3;
+    float4 c4;
 };
 
 Texture2D<float4> t_scene : register(t0);
@@ -72,16 +75,17 @@ float4 ps_lum(float4 sv : SV_POSITION) : SV_Target
         [loop] for (int i = 0; i < 4; i++)
         {
             int2 p = base + int2(i, j);
-            if (p.x >= (int)sw || p.y >= (int)sh)
+            if (p.x >= (int)c4.x || p.y >= (int)c4.y)
                 continue;
             total += 1.0;
+            int2 sp = min(int2((float2(p) + 0.5) * (float2(sw, sh) / c4.xy)), int2(sw, sh) - 1);
             if (dw > 0 && dh > 0)
             {
-                int2 dp = min(int2((float2(p) + 0.5) / float2(sw, sh) * float2(dw, dh)), int2(dw, dh) - 1);
+                int2 dp = min(int2((float2(sp) + 0.5) / float2(sw, sh) * float2(dw, dh)), int2(dw, dh) - 1);
                 if (!valid_depth(t_depth.Load(int3(dp, 0))))
                     continue;
             }
-            float3 c = t_scene.Load(int3(p, 0)).rgb;
+            float3 c = t_scene.Load(int3(sp, 0)).rgb;
             c = min(max(c, 0.0), cap); // max also turns NaN into 0
             sum += min(dot(LUMW, c * c), 64.0);
             n += 1.0;

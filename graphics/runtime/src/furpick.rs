@@ -281,8 +281,8 @@ unsafe fn capture_inner(ctx: Obj, args: DrawArgs) {
     }
     // Opaque-pass shape: full-size colour target with a full-size depth buffer.
     let Some(site) = recorder::current_site(ctx as usize) else { return };
-    let screen = d3d::hooks().screen();
-    let full = |t: &crate::passes::Target| t.w == screen.0 && t.h == screen.1;
+    let scene = d3d::hooks().scene();
+    let full = |t: &crate::passes::Target| (t.w, t.h) == scene;
     if !site.rt0.as_ref().is_some_and(full) || !site.depth.as_ref().is_some_and(full) {
         return;
     }

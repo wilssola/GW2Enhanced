@@ -35,6 +35,20 @@ and across aspect ratios; only the draw counts change with the scene.
 | 19 | 512² `B8G8R8A8_UNORM` | 512² `R24G8` | ~25 | small off-screen render (icons, portrait) |
 | 20 | back buffer `R8G8B8A8_UNORM` | full `R24G8` | 1 | final copy to the swapchain |
 
+## The end of the frame with other antialiasing
+
+The table is a frame with the game's Antialiasing at SMAA. The other choices only change #15 to #17 (`FRAME_WITHOUT_ANTIALIASING` in the
+fixture is a frame with None):
+
+| Antialiasing | Passes between the bloom blur and the UI |
+|---|---|
+| SMAA | combine (1 draw), SMAA (3 draws), copy (1 draw) |
+| FXAA | one pass of 3 draws: combine, FXAA (`8857d659`), copy |
+| None | one pass of 2 draws: combine, copy |
+
+Without SMAA these draws go to targets of the same size and format with nothing in between, so the recorder sees one pass. With Render
+Sampling at Subsample or Supersample everything up to the copy has the size of the scene; the UI has the size of the window.
+
 What matters for the mod:
 
 - There is **no GBuffer**: no normal, roughness or specular buffer. Effects that need normals rebuild them from depth.

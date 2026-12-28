@@ -41,6 +41,8 @@ The mod replaces four of the game's pixel shaders, matched by FNV-1a 32 of their
 | `14b1e90e` | bloom threshold (pass 14) |
 | `afdc14cb` | final pass (only replaced with HDR output) |
 
+With DLSS also `b73c3be3`, the bloom blur (pass 14). DLAA and DLSS know the engine's FXAA by `8857d659`; it is not replaced.
+
 ```powershell
 python -I graphics/tools/dxbc-dump/dxbc_dump.py index "G:\path\to\Gw2-64.exe"
 ```
@@ -80,6 +82,16 @@ must match, values above 1.0 must pass through). They fail ("original blobs not 
    shaders and for SDR. It is NOT true for `afdc14cb` in scRGB: without its substitute the picture is dark or
    wrong (and screens that never run `afdc14cb`, such as loading screens, are dim). Use `hdr_output=off`
    until it is refreshed.
+
+## 4. DLAA and DLSS
+
+They depend on the pass structure, and DLSS also on two functions of the game that are found by signature (`render_scale.rs` of
+`graphics/antialias`). Try them in the world: the panel says "Working ..." under the switch, or why not. The lines are `antialias:` and
+`dlss:` in the log.
+
+- Without the functions DLSS works only with the game's own Subsample, and the panel says so.
+- If the hash of the FXAA shader changed, DLAA and DLSS are no longer locked while the game's Antialiasing is FXAA. SMAA is known by its
+  passes.
 
 ## Proxy exports
 

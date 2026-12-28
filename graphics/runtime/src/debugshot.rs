@@ -538,7 +538,7 @@ pub fn diff(old: &Config, new: &Config) -> Diff {
     macro_rules! live {
         ($($f:ident),*) => { $( if old.$f != new.$f { d.live.push(stringify!($f)); } )* };
     }
-    live!(enabled, paper_white_nits, peak_nits, sdr_gamma, bloom_strength, highlight_boost, ao_strength, ao_radius, halo_strength, halo_radius, ssr_strength, ssr_range, ssr_classes, ssr_smart, ssr_hue_filter, ssr_flatness, ssr_water_boost, water_depth_look, ssr_matte_cut, shafts_strength, shafts_length, contact_strength, contact_length, contact_sun, aerial_strength, aerial_distance, depth_unit, aniso_level, aniso_filters, mip_bias, smaa, smaa_threshold, sharpen_strength, autoexp_strength, autoexp_target, autoexp_range, adapt_up, adapt_down, localtone_strength, lens_strength, lens_threshold, lens_ghost, lens_streak_length, lens_max_size, lens_color_reject, grade_preset, grade_saturation, grade_contrast, grade_temperature, grade_tint, grade_vibrance, grade_shadows, grade_highlights, grade_lut, grade_lut_strength, fur_strength, fur_ps, fur_vs, fur_min_vcb, fur_debug, fur_uv, fur_occlusion, fur_amp, fur_scale, fur_length, fur_detail, fur_rim, fur_sss, fur_view, rim_strength, rim_width, subsurface_strength, rim_ps, rim_min_vcb, rim_debug, debug_capture_seconds, debug_compare, debug_hot_reload, debug_view, photo_hide_ui, calibration_pattern);
+    live!(enabled, paper_white_nits, peak_nits, sdr_gamma, bloom_strength, highlight_boost, ao_strength, ao_radius, halo_strength, halo_radius, ssr_strength, ssr_range, ssr_classes, ssr_smart, ssr_hue_filter, ssr_flatness, ssr_water_boost, water_depth_look, ssr_matte_cut, shafts_strength, shafts_length, contact_strength, contact_length, contact_sun, aerial_strength, aerial_distance, depth_unit, aniso_level, aniso_filters, mip_bias, smaa, smaa_threshold, sharpen_strength, dlaa, dlss, dlss_mode, autoexp_strength, autoexp_target, autoexp_range, adapt_up, adapt_down, localtone_strength, lens_strength, lens_threshold, lens_ghost, lens_streak_length, lens_max_size, lens_color_reject, grade_preset, grade_saturation, grade_contrast, grade_temperature, grade_tint, grade_vibrance, grade_shadows, grade_highlights, grade_lut, grade_lut_strength, fur_strength, fur_ps, fur_vs, fur_min_vcb, fur_debug, fur_uv, fur_occlusion, fur_amp, fur_scale, fur_length, fur_detail, fur_rim, fur_sss, fur_view, rim_strength, rim_width, subsurface_strength, rim_ps, rim_min_vcb, rim_debug, debug_capture_seconds, debug_compare, debug_hot_reload, debug_view, photo_hide_ui, calibration_pattern);
     d.live.extend(crate::shellfur::ShellCfg::changed(&old.shell, &new.shell));
     d.live.extend(crate::toggles::Toggles::changed(&old.toggles, &new.toggles));
     if old.hdr_output != new.hdr_output {
@@ -596,6 +596,9 @@ pub fn merge(cur: &Config, old: &Config, new: &Config) -> (Config, Diff) {
             "smaa" => c.smaa = new.smaa,
             "smaa_threshold" => c.smaa_threshold = new.smaa_threshold,
             "sharpen_strength" => c.sharpen_strength = new.sharpen_strength,
+            "dlaa" => c.dlaa = new.dlaa,
+            "dlss" => c.dlss = new.dlss,
+            "dlss_mode" => c.dlss_mode = new.dlss_mode,
             "autoexp_strength" => c.autoexp_strength = new.autoexp_strength,
             "autoexp_target" => c.autoexp_target = new.autoexp_target,
             "autoexp_range" => c.autoexp_range = new.autoexp_range,
@@ -751,6 +754,9 @@ pub fn apply_live(keys: &[&str], cfg: &Config) {
     }
     if has("smaa_threshold") {
         crate::aa::set_threshold(cfg.smaa_threshold);
+    }
+    if has("dlaa") || has("dlss") || has("dlss_mode") {
+        crate::antialias::set_wanted(cfg.antialias());
     }
     if has("sharpen_strength") {
         crate::aa::set_sharpen(cfg.sharpen_strength);
@@ -1514,6 +1520,7 @@ pub fn settings_text(label: &str, frame: u64, screen: (u32, u32), fmt: u32) -> S
     kv("status_exposure", crate::exposure::status_text());
     kv("status_localtone", crate::exposure::status_local_text());
     kv("status_aniso", crate::aniso::status_text());
+    kv("status_antialias", crate::antialias::status_text());
     kv("status_final_pass", output::final_pass_status().text().to_string());
     kv("status_rule", output::reason());
     kv("status_hdr_format", output::format_status());

@@ -5,7 +5,7 @@ How the graphics feature sees the game's Direct3D 11 calls, and how to read its 
 
 ## Design
 
-- **Function-body detours, vtable patch as fallback.** For each method in the table of `intercept.rs` (17 methods: name,
+- **Function-body detours, vtable patch as fallback.** For each method in the table of `intercept.rs` (20 methods: name,
   vtable slot, class) the function address is read once from the vtable of a live object and detoured inline with
   `retour`. A body that already starts with a `jmp` (another tool's hook) is handled. If the detour cannot be installed,
   the vtable slot is patched instead (`decide_how`). Methods whose bodies are shared with another method are not detoured
@@ -32,9 +32,10 @@ How the graphics feature sees the game's Direct3D 11 calls, and how to read its 
   recognises the game's swapchain by pointer or by window.
 
 Hooked methods (vtable index): context `OMSetRenderTargets` (33), `OMSetRenderTargetsAndUnorderedAccessViews` (34),
-`Draw` (13), `DrawIndexed` (12), `DrawInstanced` (21), `DrawIndexedInstanced` (20), `Dispatch` (41), `PSSetShader` (9),
-`CopyResource` (47), `CopySubresourceRegion` (46), `ResolveSubresource` (57); device `CreateTexture2D` (5),
-`CreateRenderTargetView` (9), `CreateShaderResourceView` (7), `CreatePixelShader` (15); factory `CreateSwapChain` (10);
+`Draw` (13), `DrawIndexed` (12), `DrawInstanced` (21), `DrawIndexedInstanced` (20), `Dispatch` (41), `PSSetShader`
+(9), `PSSetSamplers` (10), `RSSetViewports` (44, for DLAA and DLSS), `CopyResource` (47), `CopySubresourceRegion`
+(46), `ResolveSubresource` (57); device `CreateTexture2D` (5), `CreateRenderTargetView` (9),
+`CreateShaderResourceView` (7), `CreatePixelShader` (15), `CreateVertexShader` (12); factory `CreateSwapChain` (10);
 swapchain `ResizeBuffers` (13).
 
 ## Reading the log

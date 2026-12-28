@@ -1685,6 +1685,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gw2antialias"
+version = "0.1.0"
+dependencies = [
+ "gw2enhanced-core",
+ "retour",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "gw2enhanced"
 version = "0.1.0"
 dependencies = [
@@ -1733,6 +1743,7 @@ dependencies = [
 name = "gw2graphics"
 version = "0.1.0"
 dependencies = [
+ "gw2antialias",
  "gw2enhanced-core",
  "hudhook",
  "retour",

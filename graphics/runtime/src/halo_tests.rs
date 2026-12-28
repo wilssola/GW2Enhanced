@@ -159,9 +159,14 @@ impl Glow {
 }
 
 fn run_halo(g: &Gpu, s: &Scene, radius: f32) -> Glow {
+    run_halo_on(g, s, (s.size.0 as u32, s.size.1 as u32), radius)
+}
+
+/// The halo of a scene that has the size `on_screen` on the screen.
+fn run_halo_on(g: &Gpu, s: &Scene, on_screen: (u32, u32), radius: f32) -> Glow {
     unsafe {
         let mut h = Halo::new(g.dev.as_raw(), blobs()).expect("Halo::new");
-        let p = HaloParams { radius, width: s.size.0 as u32, height: s.size.1 as u32 };
+        let p = HaloParams { radius, width: on_screen.0, height: on_screen.1 };
         assert!(h.run(g.dev.as_raw(), g.ctx.as_raw(), s.srv.as_raw(), &p), "run failed");
         let (w, hh) = h.glow_size();
         let tex = ID3D11Texture2D::from_raw_borrowed(&h.glow_tex()).expect("glow texture").clone();
@@ -464,5 +469,32 @@ fn resize_recreates_the_targets() {
         let px = read_f16(&g, &tex, 25, 19);
         assert!(px.iter().any(|p| p[0] > 0.01), "the odd-sized run produced no glow");
         assert!(px.iter().all(|p| p.iter().all(|v| v.is_finite())));
+    }
+}
+
+#[test]
+fn a_scene_drawn_smaller_glows_as_far_across_the_screen() {
+    let Some(g) = gpu() else { return };
+    // The same lamp in the middle of a full-size picture and of one with half and with two thirds of its size.
+    let lamp = |n: usize| {
+        scene_sized(&g, n, n, move |x, y| {
+            let inside = |v: usize| (v as f32 + 0.5) / n as f32 > 0.4375 && (v as f32 + 0.5) / (n as f32) < 0.5625;
+            if inside(x) && inside(y) { ORANGE } else { BLACK }
+        })
+    };
+    const FULL: usize = 192;
+    let full = run_halo(&g, &lamp(FULL), 1.0);
+    for small in [FULL / 2, FULL * 2 / 3] {
+        let scene = lamp(small);
+        let same = run_halo_on(&g, &scene, (FULL as u32, FULL as u32), 1.0);
+        assert_eq!((same.w, same.h), (full.w, full.h));
+        // From the lamp's centre outwards, and one line that shows what the test is about: without the size on the screen
+        // the glow is wider.
+        let (c, own) = (full.w / 2, run_halo(&g, &scene, 1.0));
+        for d in [0, 6, 10, 16] {
+            let (a, b) = (full.lum(c + d, c), same.lum(c + d, c));
+            assert!((a - b).abs() <= 0.06 * a.max(0.01), "{small}, {d} texels away: {a} vs {b}");
+        }
+        assert!(own.lum(own.w / 2 + 10 * own.w / full.w, own.h / 2) > 1.2 * full.lum(c + 10, c), "{small}");
     }
 }

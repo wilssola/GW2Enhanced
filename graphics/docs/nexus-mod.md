@@ -22,7 +22,7 @@ GW2 Graphics works [b]inside the game's own renderer[/b]. It recognises the engi
 
 The scene is rendered in 16-bit floating point instead of 8 bits, so fire, spells and the sun can be brighter than white all the way to an [b]HDR monitor[/b] (scRGB or HDR10). On an SDR monitor you get the same effects with the game's usual range.
 
-No neural network and no vendor-specific API: plain Direct3D 11 shaders, on any graphics card the game runs on. Every effect has its own switch and slider in the overlay, applied live, and an effect switched off costs nothing.
+The effects need no neural network and no vendor-specific API: plain Direct3D 11 shaders, on any graphics card the game runs on. DLAA and DLSS are the one exception: optional, off by default, for NVIDIA RTX cards. Every effect has its own switch and slider in the overlay, applied live, and an effect switched off costs nothing.
 
 [size=4][b]Installation instructions[/b][/size]
 [list=1]
@@ -44,6 +44,7 @@ To uninstall, run the installer with --uninstall, or delete msimg32.dll (and the
 [*][b]Auto exposure[/b] that adapts like an eye going from a cave into daylight
 [*][b]Lens streaks and flares[/b] only on compact light sources
 [*][b]Colour grading[/b] with presets and LUTs, [b]sharpening[/b], [b]anti-aliasing[/b] and [b]anisotropic filtering[/b]
+[*]Optional [b]DLAA[/b] and [b]DLSS[/b] on NVIDIA RTX cards (nvngx_dlss.dll is not included)
 [*][b]Shell fur[/b]: real strands of fur on furred characters and creatures, with rim light and soft subsurface light on skin
 [*][b]Photo mode[/b]: full-resolution PNG and linear HDR (.hdr) captures, optionally without the UI
 [*][b]Every effect on its own switch[/b], live, plus one switch to compare with the original game

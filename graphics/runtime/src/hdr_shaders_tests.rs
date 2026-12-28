@@ -169,11 +169,12 @@ fn original_blobs() -> Option<&'static Vec<(u32, Vec<u8>)>> {
         let mut out = Vec::new();
         for b in crate::shaders::tests::dxbc_blobs(&data) {
             let h = fnv1a32(b);
-            if ENTRIES.iter().any(|(eh, _, _)| *eh == h) && !out.iter().any(|(oh, _)| *oh == h) {
+            let wanted = h == crate::bloomblur::BLUR_HASH || ENTRIES.iter().any(|(eh, _, _)| *eh == h);
+            if wanted && !out.iter().any(|(oh, _)| *oh == h) {
                 out.push((h, b.to_vec()));
             }
         }
-        assert_eq!(out.len(), 3, "original blobs not all found in {path}");
+        assert_eq!(out.len(), 4, "original blobs not all found in {path}");
         Some(out)
     })
     .as_ref()
@@ -3807,3 +3808,28 @@ fn fur_look_with_garbage_in_b12_never_gives_nan_or_negative_output() {
 // HDR output audit: decode the final output back to nits; see the file.
 #[path = "hdr10_audit_tests.rs"]
 mod hdr10_audit;
+
+/// The engine's vertex shader of a horizontal bloom blur (`vs#f587431e`) with a step of STEP texels.
+const VS_BLUR: &str = "struct O { float2 a : TEXCOORD0; float2 b : TEXCOORD1; float2 c : TEXCOORD2; float2 d : TEXCOORD3; float4 pos : SV_POSITION; };
+O main(uint id : SV_VertexID) { float2 p = float2((id << 1) & 2, id & 2); O o; float2 s = float2(STEP / 64.0, 0);
+  o.a = p - 2.247664 * s; o.b = p - 0.444672 * s; o.c = p + 1.339244 * s; o.d = p + 3.0 * s;
+  o.pos = float4(p * float2(2, -2) + float2(-1, 1), 0, 1); return o; }";
+
+#[test]
+fn the_bloom_blur_of_a_smaller_scene_is_the_engine_s_with_a_shorter_step() {
+    let Some(g) = setup() else { return };
+    let orig = &original_blobs().unwrap().iter().find(|(h, _)| *h == crate::bloomblur::BLUR_HASH).expect("the blur is in the exe").1;
+    let t0 = random_texels(11, 0.0, 1.0);
+    let inp = Inputs { t0: &t0, t1: None, cb: &[[0.0, 0.0, 0.0, 0.8]] };
+    let vs = |step: f32| VS_BLUR.replace("STEP", &format!("{step:?}"));
+    for scale in [1.0f32, 0.5, 2.0 / 3.0] {
+        let ours = render(&g, &vs(2.0), &crate::bloomblur::tests::compiled(scale), &inp);
+        let d = max_diff(&render(&g, &vs(2.0 * scale), orig, &inp), &ours);
+        assert!(d <= TOL, "scale {scale}: max diff {d}");
+        if scale < 1.0 {
+            assert!(max_diff(&render(&g, &vs(2.0), orig, &inp), &ours) > 0.05, "scale {scale} changes nothing");
+        }
+    }
+    // The registers of the engine's shader, so that it links with the engine's vertex shaders.
+    assert_eq!(interface_of(&disasm(&crate::bloomblur::tests::compiled(0.5))).0, interface_of(&disasm(orig)).0);
+}

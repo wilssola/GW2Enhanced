@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use crate::classify::{ao_stage, classify, copy_pass_after, is_copy_shape, stages_through_combine, AoStage, ClassifyError, SceneMap};
+use crate::classify::{ao_stage, classify, copy_pass_after, is_combine_with_copy, is_copy_shape, stages_through_combine, AoStage, ClassifyError, SceneMap, Sizes};
 use crate::d3d::{self, Hooks};
 use crate::diag::{self, Limiter};
 use crate::gate::{self, Gate};
@@ -33,15 +33,16 @@ pub struct PassStart {
 /// Does a pass that starts now, after `frame_so_far` (the passes completed in the current frame),
 /// begin the UI? Structural, independent of absolute pass indices: the combine pass must already be
 /// there, and the last completed pass must be the first full-size, no-depth, scene-colour,
-/// one-draw pass that follows it (the copy, #17 of the reference frame).
-pub fn is_ui_start(frame_so_far: &[Pass], screen: (u32, u32)) -> bool {
+/// one-draw pass that follows it (the copy, #17 of the reference frame), or the combine pass itself when
+/// it has the copy in it (the game's own antialiasing is off).
+pub fn is_ui_start(frame_so_far: &[Pass], scene: (u32, u32)) -> bool {
     // Cheap rejection first: this runs at every pass start.
     let Some(last) = frame_so_far.last() else { return false };
-    if !is_copy_shape(last, screen) {
+    if !is_copy_shape(last, scene) && !is_combine_with_copy(last, scene) {
         return false;
     }
-    let Ok(stages) = stages_through_combine(frame_so_far, screen) else { return false };
-    copy_pass_after(frame_so_far, stages.combine, screen) == Some(frame_so_far.len() - 1)
+    let Ok(stages) = stages_through_combine(frame_so_far, scene) else { return false };
+    copy_pass_after(frame_so_far, stages.combine, scene) == Some(frame_so_far.len() - 1)
 }
 
 /// The pass a draw belongs to (see `Recorder::site`).
@@ -56,17 +57,17 @@ pub struct Site {
 pub struct Recorder {
     passes: Vec<Pass>,
     open: bool,
-    screen: (u32, u32),
+    scene: (u32, u32),
 }
 
 impl Recorder {
     pub const fn new() -> Self {
-        Recorder { passes: Vec::new(), open: false, screen: (0, 0) }
+        Recorder { passes: Vec::new(), open: false, scene: (0, 0) }
     }
 
-    /// Back-buffer size used to recognise the UI start.
-    pub fn set_screen(&mut self, screen: (u32, u32)) {
-        self.screen = screen;
+    /// Size of the 3D scene, used to recognise its stages and the UI start.
+    pub fn set_scene(&mut self, scene: (u32, u32)) {
+        self.scene = scene;
     }
 
     /// A binding that differs from the current pass's starts a new pass. A pass that has not
@@ -97,8 +98,8 @@ impl Recorder {
         PassStart {
             index,
             prev_rt0: index.checked_sub(1).and_then(|i| self.passes[i].rt.first().copied()),
-            ui_start: is_ui_start(&self.passes[..index], self.screen),
-            ao: if ao::needs_stages() { ao_stage(&self.passes[..index], &self.passes[index], self.screen) } else { AoStage::None },
+            ui_start: is_ui_start(&self.passes[..index], self.scene),
+            ao: if ao::needs_stages() { ao_stage(&self.passes[..index], &self.passes[index], self.scene) } else { AoStage::None },
         }
     }
 
@@ -358,8 +359,8 @@ pub struct Step {
 
 /// Classifies the frame and feeds the gate. A frame only counts as a match while the float upgrade
 /// is ready (at least one target upgraded, no failure): without it the gate stays disabled.
-pub fn step(frame: &[Pass], screen: (u32, u32), gate: &mut Gate, upgrade_ready: bool) -> Step {
-    let r = classify(frame, screen);
+pub fn step(frame: &[Pass], sizes: impl Into<Sizes>, gate: &mut Gate, upgrade_ready: bool) -> Step {
+    let r = classify(frame, sizes);
     let (key, line) = describe(&r);
     let enabled = gate.update(r.is_ok() && upgrade_ready);
     Step { enabled, ui: r.ok().map(|m| m.ui), key, line }
@@ -394,10 +395,10 @@ pub fn game_context() -> usize {
 }
 
 // Called from the D3D hooks (GW2 renders from one thread, so the lock is uncontended).
-pub fn om_set_render_targets(ctx: usize, rt: &[Target], depth: Option<Target>, screen: (u32, u32)) -> Option<PassStart> {
+pub fn om_set_render_targets(ctx: usize, rt: &[Target], depth: Option<Target>, scene: (u32, u32)) -> Option<PassStart> {
     let mut all = rec();
     let r = all.recorder(ctx)?;
-    r.set_screen(screen);
+    r.set_scene(scene);
     r.om_set_render_targets(rt, depth)
 }
 
@@ -432,7 +433,7 @@ pub fn frame_end(hooks: &Hooks) {
     let n = FRAME_NO.fetch_add(1, Ordering::Relaxed);
     LAST_PASSES.store(frame.len(), Ordering::Relaxed);
     // Draw diagnostic: when a capture was armed, the frame that just ended was the captured one.
-    crate::drawdiag::finish_frame(n, picked.ctx, &frame, hooks.screen());
+    crate::drawdiag::finish_frame(n, picked.ctx, &frame, hooks.sizes());
     if take_dump_request() {
         // The same click also records the per-draw state of the NEXT frame (draws-<unix>.log).
         crate::drawdiag::arm();
@@ -442,7 +443,7 @@ pub fn frame_end(hooks: &Hooks) {
             write_dump(n, &frame);
         }
     }
-    let screen = hooks.screen();
+    let sizes = hooks.sizes();
     // The user's Enabled switch takes effect here, at the frame boundary.
     let user = gate::user_enabled();
     upgrade::set_enabled(user);
@@ -452,7 +453,7 @@ pub fn frame_end(hooks: &Hooks) {
         let was = shaders::substitution_enabled();
         // The gate does not depend on the user's Enabled any more: with the mod off the frame is still recognised
         // so that the substitutes can reproduce the vanilla look on the (still float) scene.
-        (step(&frame, screen, &mut g, upgrade::float_scene_exists()), was)
+        (step(&frame, sizes, &mut g, upgrade::float_scene_exists()), was)
     };
     resolve::frame_begin();
     ao::frame_begin();
@@ -467,6 +468,11 @@ pub fn frame_end(hooks: &Hooks) {
     crate::furmask::frame_begin();
     crate::shellfur::frame_begin();
     crate::furpick::frame_begin();
+    crate::gameoptions::frame_end(&frame, sizes.screen, sizes.scene != sizes.screen);
+    // SAFETY: the context the finished frame was drawn with (null when none was), at the end of that frame.
+    unsafe { crate::antialias::frame_begin(picked.ctx as crate::d3d::Obj, &frame, sizes.screen) };
+    // After it: DLSS may just have changed the size of the scene.
+    crate::bloomblur::frame_begin(hooks.sizes());
     // v19: frames without the scene (loading screens, the character select) make the fur's shader objects (furwarm.rs).
     if !st.enabled {
         crate::furwarm::on_idle_frame(picked.ctx as crate::d3d::Obj);
@@ -485,8 +491,9 @@ pub fn frame_end(hooks: &Hooks) {
         }
     }
     let now = crate::log::uptime_ms();
-    if GATE.lock().unwrap_or_else(|e| e.into_inner()).should_log(&st.key, screen, now) {
-        log!("{} (passes={}, screen={}x{})", st.line, frame.len(), screen.0, screen.1);
+    if GATE.lock().unwrap_or_else(|e| e.into_inner()).should_log(&st.key, sizes.scene, now) {
+        let Sizes { scene, screen } = sizes;
+        log!("{} (passes={}, scene={}x{}, screen={}x{})", st.line, frame.len(), scene.0, scene.1, screen.0, screen.1);
     }
     // While the classifier does not match: the hook counters, every 5 s, 30 lines at most.
     let not_matching = st.ui.is_none();
@@ -828,6 +835,13 @@ mod tests {
     }
 
     #[test]
+    fn ui_starts_after_the_combine_when_the_game_s_antialiasing_is_off() {
+        let f = crate::passes::parse_frame_log(crate::frame_fixture::FRAME_WITHOUT_ANTIALIASING);
+        let starts: Vec<usize> = (0..=f.len()).filter(|&i| is_ui_start(&f[..i], (2560, 1440))).collect();
+        assert_eq!(starts, vec![20]);
+    }
+
+    #[test]
     fn frame_without_combine_has_no_ui_start() {
         let mut f = crate::passes::parse_frame_log(FIXTURE);
         f.remove(15); // combine
@@ -842,7 +856,7 @@ mod tests {
         // Replay the reference frame through the recorder: only the binding of #18 is a UI start.
         let f = crate::passes::parse_frame_log(FIXTURE);
         let mut r = Recorder::new();
-        r.set_screen(SCREEN);
+        r.set_scene(SCREEN);
         let mut starts = Vec::new();
         for (i, p) in f.iter().enumerate() {
             let st = r.om_set_render_targets(&p.rt, p.depth).expect("new pass");
@@ -857,7 +871,7 @@ mod tests {
         assert_eq!(starts, vec![18]);
         // The same with an overlay pass first: the UI start moves with the pass, nothing else flags.
         let mut r = Recorder::new();
-        r.set_screen(SCREEN);
+        r.set_scene(SCREEN);
         let mut starts = Vec::new();
         for (i, p) in std::iter::once(overlay()).chain(f.iter().cloned()).enumerate() {
             if r.om_set_render_targets(&p.rt, p.depth).is_some_and(|s| s.ui_start) {

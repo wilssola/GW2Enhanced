@@ -12,6 +12,8 @@ crate-type = ["rlib"]
 [dependencies]
 # The overlay language shared by every panel (core::i18n).
 gw2enhanced-core = { path = "../../core" }
+# DLAA and DLSS (docs/dlaa-dlss.md).
+gw2antialias = { path = "../antialias" }
 retour = "0.3"
 hudhook = { version = "=0.9.3", default-features = false, features = ["dx11"] }
 windows-sys = { version = "0.61", features = [

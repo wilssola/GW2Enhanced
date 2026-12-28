@@ -71,6 +71,7 @@ not used as evidence for the decision. The decision rests on what the shaders do
 - `b73c3be3` x4 (CB0[1], t0/s0): 4-tap Gaussian-like blur, weights 0.487427 / 0.147914 / 0.328026 /
   0.036633 (sum 1.0), `o0.xyz = sum * cb0[0].w` (per-draw bloom gain), `o0.w = sum.w`. No `_sat`, but the
   target is UNORM. Presumably 2 horizontal + 2 vertical draws ping-ponging; not verified.
+  Its reach is a number of texels, so the mod shortens it while DLSS has the scene drawn smaller (`bloomblur.rs`).
 
 ### #15 combine, ps `37c5610f` (CB0[9], t0 = scene after #13, t1 = bloom from #14, s0/s1)
 - v0.xy = scene UV, v0.zw = bloom UV (bloom is bilinear-upsampled through s1).

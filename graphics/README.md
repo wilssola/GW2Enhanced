@@ -58,9 +58,10 @@ A post-processing tool such as [ReShade](https://reshade.me) gets the finished f
 - **With the engine's depth.** It reads the linear depth the engine itself writes (pass 3 of the
   [frame](docs/frame-structure.md)), the same frame the scene
   comes from.
-- **No neural network, any GPU.** Plain Direct3D 11 shaders. [DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss-5-3d-guided-neural-rendering/)
+- **No neural network, any GPU.** The effects are plain Direct3D 11 shaders. [DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss-5-3d-guided-neural-rendering/)
   is an AI rendering stage that game developers integrate and that needs a GeForce RTX 50 series card; GW2 does not
-  integrate it, and this feature neither upscales nor uses AI.
+  integrate it. The optional [DLAA and DLSS](docs/dlaa-dlss.md) (off by default, any GeForce RTX card) are antialiasing and
+  upscaling, not that stage.
 - **Next to ReShade.** ReShade loads as `d3d11.dll`/`dxgi.dll` and keeps working; with it loaded, `hdr_output=auto`
   stays SDR (see [HDR output and ReShade](#hdr-output-and-reshade)). [RenoDX](https://github.com/clshortfuse/renodx)
   is a ReShade add-on that rewrites a game's shaders for HDR; its [mod list](https://github.com/clshortfuse/renodx/wiki/mods)
@@ -92,6 +93,9 @@ Also editable in the overlay (the `Save` button writes the file). Out-of-range v
 | Key | Default | Range | Meaning |
 |---|---|---|---|
 | `enabled` | `true` | | `false` = original behaviour (see Limitations for HDR output) |
+| `dlaa` | `0` | 0, 1 | DLAA, NVIDIA RTX only ([docs/dlaa-dlss.md](docs/dlaa-dlss.md)). Works with `enabled=false` |
+| `dlss` | `0` | 0, 1 | DLSS, the same; it wins if both are 1 |
+| `dlss_mode` | `quality` | `quality`, `balanced`, `performance` | How much smaller DLSS has the scene drawn |
 | `hdr_output` | `auto` | `auto`, `on`, `off` | HDR output. Read at start |
 | `paper_white_nits` | `203` | 80 to 400 | Brightness of the UI and of "white" in HDR |
 | `peak_nits` | `1000` | 400 to 4000 | Brightest highlight in HDR |
@@ -125,7 +129,7 @@ last pass ([docs/hdr10.md](docs/hdr10.md)).
 
 ### Overlay
 
-The **Graphics** tab: `Enabled`, `HDR output` (needs `Save` and a restart of the game), `Paper white`, `Peak`, `Bloom`, a status block
+The **Graphics** tab: `DLAA on` and `DLSS on` ([docs/dlaa-dlss.md](docs/dlaa-dlss.md)), `Enabled`, `HDR output` (needs `Save` and a restart of the game), `Paper white`, `Peak`, `Bloom`, a status block
 (classifier verdict, gate, output mode and the rule that decided it, float upgrade, substitution,
 resolve, copy-format mismatches), `Save`, and `Dump frame`, which writes the pass structure of one frame
 to `GW2Graphics\frame-passes-<unix seconds>.log` (pass structure only; it may start with the overlay's
@@ -176,6 +180,7 @@ MSVC build tools install both). From the repository root:
 ```powershell
 cargo build --release              # target\release\msimg32.dll with every feature
 cargo mod-graphics                 # target\release\msimg32.dll with only the graphics feature
+cargo test --release -p gw2antialias                # unit tests of DLAA and DLSS
 cargo test --release -p gw2graphics                 # unit tests; the shader tests use the D3D11 WARP software device (about 30 min)
 $env:GW2_EXE = "G:\path\to\Gw2-64.exe"; cargo test --release -p gw2graphics   # also compares the replacement shaders with the game's originals
 ```
@@ -202,10 +207,11 @@ to `wtsapi32.dll` (module name and smoke calls) and does not apply to the `msimg
 | Path | What |
 |---|---|
 | `runtime/src` | The feature: `d3d` (hooks), `passes`/`classify`/`recorder`/`gate` (frame detection), `upgrade` (float targets), `shaders`/`hdr_shaders`/`resolve`/`tonemap`/`output` (shaders, resolve, HDR swapchain), `overlay`, `config`, `log` |
+| `antialias` | DLAA and DLSS (crate `gw2antialias`), see [docs/dlaa-dlss.md](docs/dlaa-dlss.md) |
 | `runtime/shaders` | HLSL of the replacement shaders, resolve and final pass |
 | `tools/check-exports` | Python export guard of the earlier standalone `wtsapi32.dll` build (see Proxy exports) |
 | `tools/dxbc-dump` | Python tool to list and disassemble the game's shaders by hash |
-| `docs` | [Design](docs/specs/graphics-design.md), [M1](docs/specs/graphics-m1-design.md), the engine post chain, [frame structure](docs/frame-structure.md), [interception](docs/interception.md), [after a patch](docs/after-a-game-patch.md), [playtest](docs/playtest.md) |
+| `docs` | [Design](docs/specs/graphics-design.md), [M1](docs/specs/graphics-m1-design.md), the engine post chain, [frame structure](docs/frame-structure.md), [interception](docs/interception.md), [DLAA and DLSS](docs/dlaa-dlss.md), [after a patch](docs/after-a-game-patch.md), [playtest](docs/playtest.md) |
 
 ## Credits
 

@@ -9,6 +9,7 @@ members = [
     "enhanced",
     "translated",
     "remastered/native/runtime",
+    "graphics/antialias",
     "graphics/runtime",
     "installer",
     "translated/translator",
@@ -20,7 +21,7 @@ members = [
     "remastered/tools/texpack",
     "remastered/tools/texrdo",
 ]
-default-members = ["core", "enhanced", "translated", "remastered/native/runtime", "graphics/runtime", "installer"]
+default-members = ["core", "enhanced", "translated", "remastered/native/runtime", "graphics/antialias", "graphics/runtime", "installer"]
 exclude = ["backend"]
 resolver = "3"
 

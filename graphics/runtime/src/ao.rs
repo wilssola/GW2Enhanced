@@ -531,8 +531,8 @@ pub(crate) unsafe fn texture_of(view: Obj) -> Option<(Obj, Tex2dDesc)> {
 
 /// Is the texture usable as the engine's linear depth: full size, one mip, one sample, 32-bit float and
 /// readable as a shader resource.
-pub fn depth_ok(d: &Tex2dDesc, screen: (u32, u32)) -> bool {
-    (d.width, d.height) == screen
+pub fn depth_ok(d: &Tex2dDesc, size: (u32, u32)) -> bool {
+    (d.width, d.height) == size
         && d.mips == 1
         && d.array == 1
         && d.samples == 1
@@ -544,11 +544,11 @@ pub fn depth_ok(d: &Tex2dDesc, screen: (u32, u32)) -> bool {
 ///
 /// # Safety
 /// `rtv` must be a live render-target view.
-pub unsafe fn note_depth(rtv: Obj, screen: (u32, u32)) {
+pub unsafe fn note_depth(rtv: Obj, size: (u32, u32)) {
     let _ig = IgnoreScope::new();
     unsafe {
         let Some((res, d)) = texture_of(rtv) else { return };
-        if !depth_ok(&d, screen) {
+        if !depth_ok(&d, size) {
             static LOGGED: AtomicBool = AtomicBool::new(false);
             log_once(&LOGGED, || format!("ao: depth source not found: the linear depth target is {}x{} format {} bind {:#x}, not a shader-readable full-size R32_FLOAT", d.width, d.height, d.format, d.bind));
             release(res);
@@ -582,20 +582,20 @@ pub fn visibility_srv(device: usize) -> Option<Obj> {
 ///
 /// # Safety
 /// `ctx` and `rtv` must be live D3D11 objects of the same device.
-pub unsafe fn apply(ctx: Obj, rtv: Obj, screen: (u32, u32)) -> bool {
+pub unsafe fn apply(ctx: Obj, rtv: Obj, size: (u32, u32)) -> bool {
     let _ig = IgnoreScope::new();
     CUR.fetch_or(SEEN_EFFECTS, Relaxed);
-    let ok = unsafe { apply_inner(ctx, rtv, screen) };
+    let ok = unsafe { apply_inner(ctx, rtv, size) };
     if ok {
         DONE.store(true, Relaxed);
         CUR.fetch_or(SEEN_APPLIED, Relaxed);
         static FIRST: AtomicBool = AtomicBool::new(false);
-        log_once(&FIRST, || format!("ao: enabled, first frame applied (strength {}, radius {}, {}x{})", strength(), radius(), screen.0, screen.1));
+        log_once(&FIRST, || format!("ao: enabled, first frame applied (strength {}, radius {}, {}x{})", strength(), radius(), size.0, size.1));
     }
     ok
 }
 
-unsafe fn apply_inner(ctx: Obj, rtv: Obj, screen: (u32, u32)) -> bool {
+unsafe fn apply_inner(ctx: Obj, rtv: Obj, size: (u32, u32)) -> bool {
     static NO_DEPTH: AtomicBool = AtomicBool::new(false);
     static BAD_SCENE: AtomicBool = AtomicBool::new(false);
     static NO_RUN: AtomicBool = AtomicBool::new(false);
@@ -618,7 +618,7 @@ unsafe fn apply_inner(ctx: Obj, rtv: Obj, screen: (u32, u32)) -> bool {
         // nothing is drawn into it any more: the visibility is applied later, inside the light-adjust shader.
         let Some((scene, d)) = texture_of(rtv) else { return false };
         let fmt_ok = d.format == FMT_R16G16B16A16_FLOAT || d.format == FMT_B8G8R8A8_UNORM;
-        if (d.width, d.height) != screen || d.mips != 1 || d.array != 1 || d.samples != 1 || !fmt_ok {
+        if (d.width, d.height) != size || d.mips != 1 || d.array != 1 || d.samples != 1 || !fmt_ok {
             log_once(&BAD_SCENE, || format!("ao: skipped, the effects pass colour target is {}x{} format {} (not a single-sample full-size scene colour)", d.width, d.height, d.format));
             release(scene);
             return false;
@@ -646,7 +646,7 @@ unsafe fn apply_inner(ctx: Obj, rtv: Obj, screen: (u32, u32)) -> bool {
                 }
             }
             let a = guard.as_mut().expect("just created");
-            let p = AoParams { strength: strength(), radius: radius(), width: screen.0, height: screen.1 };
+            let p = AoParams { strength: strength(), radius: radius(), width: size.0, height: size.1 };
             let r = a.run_visibility(dev, ctx, depth, &p);
             if !r {
                 log_once(&NO_RUN, || "ao: the visibility targets, the depth view or the constants could not be set up; frame left without AO".to_string());

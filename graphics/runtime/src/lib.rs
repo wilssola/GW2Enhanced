@@ -21,11 +21,14 @@ mod upgrade;
 mod gate;
 mod resolve;
 mod ao;
+mod bloomblur;
 mod bloomfix;
 mod ssr;
 mod shafts;
 mod aniso;
 mod aa;
+mod antialias;
+mod gameoptions;
 #[allow(dead_code)] // host mirrors of the shader maths are used by the tests
 mod grading;
 #[allow(dead_code)] // host mirrors of the shader maths are used by the tests
@@ -116,6 +119,7 @@ pub fn init() {
     shafts::init(cfg.shafts_strength, cfg.shafts_length);
     aniso::init(cfg.aniso_level, cfg.mip_bias, cfg.aniso_filters);
     aa::init(cfg.smaa, cfg.smaa_threshold, cfg.sharpen_strength);
+    antialias::init(cfg.antialias(), &data);
     lens::set_strength(cfg.lens_strength);
     lens::set_threshold(cfg.lens_threshold);
     lens::set_ghost(cfg.lens_ghost);
