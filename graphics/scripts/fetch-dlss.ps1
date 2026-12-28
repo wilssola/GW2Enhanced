@@ -12,7 +12,7 @@ $version = 'v310.9.16'
 $url = "https://raw.githubusercontent.com/NVIDIA/DLSS/$version"
 $files = @(
     @{ From = 'lib/Windows_x86_64/rel/nvngx_dlss.dll'; To = 'nvngx_dlss.dll'; Sha256 = 'd00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e' }
-    @{ From = 'LICENSE.txt'; To = 'DLSS-LICENSE.txt'; Sha256 = '82e2e3786ce004a2df5012ab65a01a81194d913f9a182f8a02272a709459d815' }
+    @{ From = 'LICENSE.txt'; To = 'DLSS-LICENSE.txt'; Sha256 = 'd4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0' }
 )
 
 $out = Join-Path (Split-Path -Parent $PSScriptRoot) 'vendor\dlss'
