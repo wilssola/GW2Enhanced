@@ -215,5 +215,8 @@ to `wtsapi32.dll` (module name and smoke calls) and does not apply to the `msimg
 
 ## Credits
 
+DLAA and DLSS run NVIDIA's `nvngx_dlss.dll`. It is not under the MIT license of this project: the packages carry it with NVIDIA's
+license, `DLSS-LICENSE.txt` ([docs/dlaa-dlss.md](docs/dlaa-dlss.md#nvidias-library)).
+
 The shell fur follows the look and the shell technique of [UnityFurURP](https://github.com/hecomi/UnityFurURP) by hecomi;
 the shaders here are a rewrite for the game's Direct3D 11 renderer.

@@ -44,7 +44,7 @@ To uninstall, run the installer with --uninstall, or delete msimg32.dll (and the
 [*][b]Auto exposure[/b] that adapts like an eye going from a cave into daylight
 [*][b]Lens streaks and flares[/b] only on compact light sources
 [*][b]Colour grading[/b] with presets and LUTs, [b]sharpening[/b], [b]anti-aliasing[/b] and [b]anisotropic filtering[/b]
-[*]Optional [b]DLAA[/b] and [b]DLSS[/b] on NVIDIA RTX cards (nvngx_dlss.dll is not included)
+[*]Optional [b]DLAA[/b] and [b]DLSS[/b] on NVIDIA RTX cards (NVIDIA's nvngx_dlss.dll is included, under NVIDIA's own license)
 [*][b]Shell fur[/b]: real strands of fur on furred characters and creatures, with rim light and soft subsurface light on skin
 [*][b]Photo mode[/b]: full-resolution PNG and linear HDR (.hdr) captures, optionally without the UI
 [*][b]Every effect on its own switch[/b], live, plus one switch to compare with the original game

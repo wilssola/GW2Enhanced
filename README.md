@@ -111,7 +111,7 @@ Every release on the [Releases page](https://github.com/wilssola/GW2Enhanced/rel
 | `GW2Enhanced-Translation-CUDA-<version>.zip` | only the translation, translator on NVIDIA cards (CUDA) |
 | `GW2Enhanced-Translation-DirectML-<version>.zip` | only the translation, translator on any DirectX 12 card (AMD, Intel, NVIDIA) |
 | `GW2Enhanced-Textures-<version>.zip` | only the HD textures runtime (the pack itself is a separate download, see below) |
-| `GW2Enhanced-Graphics-<version>.zip` | only the graphics |
+| `GW2Enhanced-Graphics-<version>.zip` | only the graphics, with NVIDIA's library for DLAA and DLSS |
 | `SHA256SUMS.txt` | the SHA-256 of every file above |
 
 Each release also has a build provenance attestation: GitHub signs which commit and which workflow run produced every
@@ -284,8 +284,8 @@ DirectML runtimes, fetched by the scripts in `translated/scripts`. The translati
 
 `.\scripts\package.ps1 [-Version 1.2.0] [-Package Graphics,...]` builds the release zips of the table above in
 `dist\`. It needs neither Git LFS nor anything installed by hand except Rust, Visual Studio with C++ and, for the
-CUDA and DirectML packages, [uv](https://docs.astral.sh/uv/): the runtimes, cuBLAS and the small model are
-downloaded (pinned, SHA-256 checked) and the big model is converted from Hugging Face. CI
+CUDA and DirectML packages, [uv](https://docs.astral.sh/uv/): the runtimes, cuBLAS, NVIDIA's DLSS
+library and the small model are downloaded (pinned, SHA-256 checked) and the big model is converted from Hugging Face. CI
 ([`ci.yml`](.github/workflows/ci.yml)) builds and tests every push and pull request; pushing a tag `v<version>`
 (or running [`release.yml`](.github/workflows/release.yml) by hand) publishes a release.
 

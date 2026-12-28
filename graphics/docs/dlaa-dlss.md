@@ -11,8 +11,8 @@ If both keys are 1, DLSS wins. They have nothing to do with DLSS 5, and frame ge
 
 ## Using it
 
-1. Put NVIDIA's `nvngx_dlss.dll` in the `GW2Graphics` folder. It is not in this repository and not in the packages: it comes with
-   [NVIDIA's SDK](https://github.com/NVIDIA/DLSS) (`lib/Windows_x86_64/rel`), under NVIDIA's license.
+1. Install the `All` or the `Graphics` package: NVIDIA's `nvngx_dlss.dll` comes with it, in `GW2Graphics`. For a build of your own see
+   [NVIDIA's library](#nvidias-library).
 2. In the game's graphics options set Antialiasing to None. For DLAA also set Render Sampling to Native; DLSS chooses the size itself.
 3. Turn on "DLAA on" or "DLSS on".
 
@@ -40,6 +40,17 @@ without a 3D scene (loading screens, the map) change nothing. The log has a `gam
 The effects need the scene in float, and the engine makes its render targets when the game starts. If "Graphics on" is turned on later, the
 panel says so until such a scene exists. The engine also makes them again when the size of the scene changes, so DLSS or Render Sampling can
 bring the effects without a restart.
+
+## NVIDIA's library
+
+`nvngx_dlss.dll` (59 MB) is not in this repository. `graphics\scripts\fetch-dlss.ps1` downloads it and its license from
+[NVIDIA's repository](https://github.com/NVIDIA/DLSS), pinned to a version and checked by SHA-256, into `graphics\vendor\dlss`.
+`scripts\package.ps1` runs it and puts both files in the `GW2Graphics` folder of the `All` and `Graphics` packages, from where the installer
+copies them into the game. For a build of your own, run the script and copy the DLL there.
+
+**Whoever publishes a package with it has to read and accept [NVIDIA's license](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt)
+first**, and check the rules of the site it goes to (Nexus Mods asks for the owner's permission for files made by others). The Graphics tab
+has a line of credit. Without the file nothing breaks: the two boxes are locked and say that it is missing.
 
 ## How it works
 

@@ -15,3 +15,4 @@ __pycache__/
 /installer/gen/
 # NVIDIA's DLSS library, under its own license (graphics/docs/dlaa-dlss.md).
 nvngx_dlss.dll
+/graphics/vendor/
