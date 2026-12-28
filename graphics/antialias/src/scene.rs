@@ -521,7 +521,10 @@ pub fn on_viewports(ctx: Obj, vps: &[Viewport]) -> Option<Vec<Viewport>> {
 }
 
 /// The engine is about to copy `src` on `ctx`: the scene so far, for what refracts it. One atomic load outside the moved passes.
-pub fn before_copy(ctx: Obj, src: Obj) {
+///
+/// # Safety
+/// `ctx` a live immediate context, `src` a live resource.
+pub unsafe fn before_copy(ctx: Obj, src: Obj) {
     if !APPLIED.load(Relaxed) || !ours(ctx) {
         return;
     }
@@ -534,7 +537,10 @@ pub fn before_copy(ctx: Obj, src: Obj) {
 
 /// A draw of the engine on `ctx`: takes the camera matrix from the first draw of the effects pass whose shader is known, and
 /// follows what moves by itself. `indexed`: the arguments of a plain `DrawIndexed` (how all of that is drawn).
-pub fn on_draw(ctx: Obj, indexed: Option<(u32, u32, i32)>) {
+///
+/// # Safety
+/// `ctx` a live immediate context.
+pub unsafe fn on_draw(ctx: Obj, indexed: Option<(u32, u32, i32)>) {
     if !is_on() || !ours(ctx) {
         return;
     }

@@ -77,12 +77,14 @@ pub fn on_viewports(ctx: Obj, viewports: &[Viewport]) -> Option<Vec<Viewport>> {
 
 /// The engine is about to copy `src`.
 pub fn before_copy(ctx: Obj, src: Obj) {
-    handed(|| gw2antialias::before_copy(ctx, src));
+    // SAFETY: the hooks hand over what the engine calls Direct3D with.
+    handed(|| unsafe { gw2antialias::before_copy(ctx, src) });
 }
 
 /// A draw of the engine; `indexed`: the arguments of a plain `DrawIndexed`.
 pub fn on_draw(ctx: Obj, indexed: Option<(u32, u32, i32)>) {
-    handed(|| gw2antialias::on_draw(ctx, indexed));
+    // SAFETY: the hooks hand over what the engine calls Direct3D with.
+    handed(|| unsafe { gw2antialias::on_draw(ctx, indexed) });
 }
 
 /// A draw of the engine is done. DLAA or DLSS may have made its picture: the photo mode gets that one.
