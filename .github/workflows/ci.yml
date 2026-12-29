@@ -3,7 +3,7 @@
 # Jobs run in parallel and none waits for another:
 #   build           the default workspace (`cargo build --release`: msimg32.dll with the three mods + the installer)
 #                   and the three single-mod DLLs (aliases in .cargo/config.toml)
-#   test            tests of core, translation, textures and the installer
+#   test            tests of core, translation, textures, the loading screens and the installer
 #   installer-linux the installer and launcher's tests on Linux
 #   translator      the local translator (its CTranslate2 and DirectML runtimes come from translated/scripts)
 #   test-graphics   the graphics tests: ~30 min, their shaders run on WARP (no GPU on the runners)
@@ -66,7 +66,7 @@ jobs:
       # --release: in the debug profile gw2remastered's tests do not link (intel_tex_2's ISPC/C++ object asks for
       # the dynamic CRT's __imp__wassert, which +crt-static does not provide).
       - name: Tests
-        run: cargo test --release --locked -p gw2enhanced-core -p gw2translated -p gw2remastered -p gw2enhanced-installer
+        run: cargo test --release --locked -p gw2enhanced-core -p gw2translated -p gw2remastered -p gw2loading -p gw2enhanced-installer
 
   # The installer and launcher on Linux (Steam with Proton, Wine, Lutris). Its .deb and AppImage are built by
   # release.yml.

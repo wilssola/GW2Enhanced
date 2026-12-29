@@ -30,6 +30,7 @@ core/                      shared plumbing: game image, byte patterns, site reso
 translated/                translation feature (rlib `gw2translated`), local translator, tools
 remastered/native/runtime/ HD textures feature (rlib `gw2remastered`)
 graphics/runtime/          graphics feature (rlib `gw2graphics`)
+loading/                   shorter loading screens (rlib `gw2loading`), in every build
 installer/                 the installer (`GW2Enhanced-Installer.exe`)
 ```
 
@@ -77,8 +78,10 @@ The DLL carries the marker `GW2ENHANCED-DLL-MARKER!!`, which the installer uses 
 
 ## Start-up
 
-`DllMain` does only two things on `DLL_PROCESS_ATTACH`: `DisableThreadLibraryCalls` and spawning the
-`gw2enhanced-init` thread. Nothing runs under the loader lock.
+`DllMain` does three things on `DLL_PROCESS_ATTACH`: `DisableThreadLibraryCalls`, starting the shorter loading screens
+(`gw2loading::init`, inside a panic guard) and spawning the `gw2enhanced-init` thread. The loading screens are the only
+part that runs under the loader lock: the game decides how many threads load its files as soon as its own code runs, so
+what they change has to be in place by then (see `loading/README.md`).
 
 The init thread starts, each on its own named thread:
 
@@ -153,7 +156,7 @@ needs no migration of data:
 | `GW2Translated\` | `config.ini`, `gw2translated_log.txt`, collection (`discovered.jsonl`, `decrypted.jsonl`), `languages\<language>\`, `translator\` |
 | `GW2Remastered\` | `config.ini` (HD on/off, 4x options, `overlay_key`, `pack_dir`), `gw2remastered_log.txt` (+ `.prev.txt`), `pack\` by default |
 | `GW2Graphics\` | `config.ini`, `gw2graphics_log.txt` (+ `.prev.txt`), frame dumps, photos |
-| `GW2Enhanced\` | `config.ini` (`check_updates`), `update_log.txt`, `update\` (staging), `update_cleanup.txt` |
+| `GW2Enhanced\` | `config.ini` (`check_updates`, `faster_loading`), `update_log.txt`, `update\` (staging), `update_cleanup.txt` |
 
 A `.prev.txt` log is the previous session's, kept so the log of a session that crashed survives the next start.
 

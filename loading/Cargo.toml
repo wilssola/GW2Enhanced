@@ -1,0 +1,31 @@
+[package]
+name = "gw2loading"
+version = "0.1.0"
+edition = "2024"
+description = "GW2 Enhanced: shorter loading screens"
+license = "MIT"
+
+[lib]
+name = "gw2loading"
+crate-type = ["rlib"]
+
+[dependencies]
+gw2enhanced-core = { path = "../core" }
+retour = "0.3"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }
+
+# The tests run the game's own code on its own archive, opened the way the game opens it.
+[dev-dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+]

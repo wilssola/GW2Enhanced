@@ -1690,6 +1690,7 @@ version = "0.1.0"
 dependencies = [
  "gw2enhanced-core",
  "gw2graphics",
+ "gw2loading",
  "gw2remastered",
  "gw2translated",
  "hudhook",
@@ -1737,6 +1738,15 @@ dependencies = [
  "hudhook",
  "retour",
  "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "gw2loading"
+version = "0.1.0"
+dependencies = [
+ "gw2enhanced-core",
+ "retour",
  "windows-sys 0.61.2",
 ]
 

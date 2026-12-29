@@ -3,9 +3,10 @@
 //! Which features are inside is chosen at build time (cargo features `translation`, `textures`, `graphics`, all on
 //! by default): each project builds the same DLL, and building all of them gives one DLL with the three mods.
 //!
-//! `DllMain` only spawns a thread (nothing runs under the loader lock). Each feature starts inside its own
-//! panic guard, so one that fails never stops the others. The features' panels share one overlay (one hook
-//! on `Present`; the game cannot have several).
+//! `DllMain` spawns a thread, where everything starts but the shorter loading screens (`gw2loading`): those have to be
+//! in place before the game's own code runs, so they start right there, under the loader lock. Each feature starts
+//! inside its own panic guard, so one that fails never stops the others. The features' panels share one overlay (one
+//! hook on `Present`; the game cannot have several).
 
 mod hotkeys;
 mod proxy;
@@ -78,6 +79,10 @@ fn init(module: usize) {
         logs::HOST.init(&dir.join("gw2enhanced_log.txt"));
     }
     logs::HOST.write(&format!("GW2 Enhanced {} starting", update::current_version()));
+    // They started before there was a log.
+    for e in registry::snapshot().iter().filter(|e| e.feature == gw2loading::FEATURE) {
+        logs::HOST.write(&format!("{} / {}: {:?}", e.feature, e.item, e.state));
+    }
     let mut threads = Vec::new();
     // Each feature has its own panic guard and thread: they hook at different moments and one must not wait for another.
     #[cfg(feature = "translation")]
@@ -818,6 +823,10 @@ fn install_overlay(module: usize) {
 pub extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut c_void) -> i32 {
     if reason == DLL_PROCESS_ATTACH {
         unsafe { DisableThreadLibraryCalls(module) };
+        // Not `guarded`: when the player turned it off there is nothing to report.
+        if std::panic::catch_unwind(gw2loading::init).is_err() {
+            registry::report(gw2loading::FEATURE, "", State::Off("panicked while starting".into()));
+        }
         let m = module as usize;
         let _ = std::thread::Builder::new()
             .name("gw2enhanced-init".into())
