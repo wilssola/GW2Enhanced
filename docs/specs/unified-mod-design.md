@@ -81,7 +81,8 @@ The DLL carries the marker `GW2ENHANCED-DLL-MARKER!!`, which the installer uses 
 `DllMain` does three things on `DLL_PROCESS_ATTACH`: `DisableThreadLibraryCalls`, starting the shorter loading screens
 (`gw2loading::init`, inside a panic guard) and spawning the `gw2enhanced-init` thread. The loading screens are the only
 part that runs under the loader lock: the game decides how many threads load its files as soon as its own code runs, so
-what they change has to be in place by then (see `loading/README.md`).
+what they change has to be in place by then (see `loading/README.md`). They are off by default, and for the same reason
+the checkbox above the overlay's tabs only counts from the next start on.
 
 The init thread starts, each on its own named thread:
 

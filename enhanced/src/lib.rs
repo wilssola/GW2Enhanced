@@ -456,6 +456,7 @@ impl ImguiRenderLoop for Overlay {
             .flags(WindowFlags::NO_COLLAPSE)
             .build(|| {
                 language_picker(ui);
+                loading_switch(ui);
                 let select = self.select.take();
                 self.tab = None;
                 let tab = &mut self.tab;
@@ -554,6 +555,22 @@ fn language_picker(ui: &Ui) {
                 registry::report("overlay", "language", State::Degraded(format!("could not save ui_language: {e}")));
             }
         }
+    }
+}
+
+/// The shorter loading screens, off by default. Above the tabs too: they are in every package.
+fn loading_switch(ui: &Ui) {
+    let mut on = gw2loading::chosen();
+    if ui.checkbox(tr("Shorter loading screens###faster-loading", "Telas de carregamento mais curtas###faster-loading"), &mut on)
+        && let Err(e) = gw2loading::choose(on)
+    {
+        registry::report("overlay", "loading", State::Degraded(format!("could not save faster_loading: {e}")));
+    }
+    if gw2loading::waits_for_restart() {
+        dim_text(ui, tr(
+            "Takes effect the next time you open the game.",
+            "Vale a partir da próxima vez que você abrir o jogo.",
+        ));
     }
 }
 
@@ -823,7 +840,7 @@ fn install_overlay(module: usize) {
 pub extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut c_void) -> i32 {
     if reason == DLL_PROCESS_ATTACH {
         unsafe { DisableThreadLibraryCalls(module) };
-        // Not `guarded`: when the player turned it off there is nothing to report.
+        // Not `guarded`: when it is off, as it is by default, there is nothing to report.
         if std::panic::catch_unwind(gw2loading::init).is_err() {
             registry::report(gw2loading::FEATURE, "", State::Off("panicked while starting".into()));
         }

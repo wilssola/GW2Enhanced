@@ -1,10 +1,11 @@
 # Shorter loading screens
 
 The game loads the files of a map one at a time, whatever the disk and the processor could do. With this it loads
-twice as many at once as the processor has threads. It is part of `msimg32.dll` in every package and works by itself:
-there is nothing to choose in the overlay, and no file of the game is changed.
+twice as many at once as the processor has threads. It is part of `msimg32.dll` in every package, and no file of the
+game is changed.
 
-To turn it off, close the game and put `faster_loading=0` in `GW2Enhanced\config.ini`.
+It is off by default. To turn it on, tick **Shorter loading screens** above the tabs of the overlay, then close the game
+and open it again. The choice is saved as `faster_loading` in `GW2Enhanced\config.ini`.
 
 ## Measured
 
@@ -41,7 +42,7 @@ Two things are different from the rest of the mod:
 
 - **It starts in `DllMain`, under the loader lock.** The game decides how many threads load its files as soon as its own
   code runs, and the functions changed here must not be running yet, so it cannot wait for a thread. It loads no
-  library and waits for nothing there. Finding everything took about 0.3 s, at each start of the game.
+  library and waits for nothing there. Finding everything took about 0.3 s, at each start of the game with it on.
 - **It is all or nothing.** Every signature must be found, exactly once, before a byte is changed. The reads are
   separate from the rest.
 
