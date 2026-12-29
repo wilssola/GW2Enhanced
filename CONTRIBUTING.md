@@ -57,6 +57,7 @@ Look for issues labelled `good first issue` or `help wanted`, or open an issue f
 | `translated/` | Translation feature, local translator, tools |
 | `remastered/` | HD Textures feature and the texture pipeline tools |
 | `graphics/` | Graphics feature (Direct3D 11 hooks, shaders, effects) |
+| `loading/` | Shorter loading screens, in every package |
 | `installer/` | Installer and launcher |
 | `backend/` | Website and API (Cloudflare Worker) |
 | `docs/` | Design notes and images |
@@ -68,7 +69,7 @@ Windows with the MSVC toolchain and the Windows SDK. See "Building" in the [READ
 ```powershell
 cargo build --release              # the mod with all three features
 cargo mod-translation              # one feature only (also mod-textures, mod-graphics)
-cargo test --release -p gw2enhanced-core -p gw2translated -p gw2remastered
+cargo test --release -p gw2enhanced-core -p gw2translated -p gw2remastered -p gw2loading
 cargo test --release -p gw2graphics  # slow (about 30 minutes)
 cd backend; cargo test             # website/API logic
 ```

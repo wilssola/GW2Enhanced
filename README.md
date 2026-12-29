@@ -14,6 +14,10 @@ An unofficial, client-side mod for **Guild Wars 2** with three features that can
 | **HD Textures** ([`remastered/`](remastered/README.md)) | Serves AI-upscaled versions of the game's textures (2x, and 4x for your character) from a separate HD pack ([download on Nexus Mods](https://www.nexusmods.com/guildwars2/mods/10)). |
 | **Graphics** ([`graphics/`](graphics/README.md)) | Real HDR output (scRGB or HDR10), bloom, ambient occlusion, reflections, light shafts, contact shadows, lens effects, colour grading and photo mode, on top of the game's own renderer. |
 
+With any of them, loading screens can be shorter too: the game loads several files at once instead of one at a time
+([`loading/`](loading/README.md)). This is off by default: tick **Shorter loading screens** in the overlay and restart
+the game.
+
 Everything ships as **one file, `msimg32.dll`**, placed next to `Gw2-64.exe`. The game's files (`Gw2.dat`, `Gw2-64.exe`) are never modified, and removing the DLL restores the original game.
 
 ![Original vs HD: wall](docs/images/hd-wall.jpg)
@@ -164,6 +168,7 @@ To uninstall, delete `msimg32.dll` from the game folder (or run the installer wi
 | `log_graphics` | `0` | Log of the graphics: `GW2Graphics\gw2graphics_log.txt` |
 | `graphics_setup_done` | `false` | The graphics part of the first-time setup was finished or skipped (`false` shows it again) |
 | `check_updates` | `true` | Look for a new release at start |
+| `faster_loading` | `0` | Shorter loading screens, from the next start of the game (the checkbox above the tabs) |
 
 Logs are **off by default**: no log file is written. When you report a problem, turn on **Logs** for the part that
 misbehaves in the overlay's Health tab first (it applies right away), reproduce the problem, then attach that file (and
@@ -185,7 +190,8 @@ Your settings (`config.ini`) and your own translations are never touched. To tur
 
 - **One proxy DLL.** `Gw2-64.exe` imports `msimg32.dll`, a small Windows library (5 functions) that is not on the
   KnownDLLs list, so Windows loads the copy in the game folder first. Ours forwards those 5 functions to the real one in
-  System32 and starts the features on their own threads, never under the loader lock.
+  System32 and starts the features on their own threads, never under the loader lock. The one exception is the shorter
+  loading screens, which have to be in place before the game's own code runs.
 - **Isolation.** Each feature starts inside its own guard: if one fails (for example after a game patch), it turns itself off,
   says why in the Health tab and the log, and the others keep running.
 - **Translation** hooks the functions where the game turns a string id into text, and swaps in the translated text
@@ -292,6 +298,7 @@ downloaded (pinned, SHA-256 checked) and the big model is converted from Hugging
 | `enhanced/` | the DLL: entry point, proxy, the shared overlay and Health tab |
 | `core/` | shared plumbing: signature search across builds, the health registry |
 | `translated/`, `remastered/`, `graphics/` | the three features (libraries compiled into `msimg32.dll`), their tools and docs |
+| `loading/` | the shorter loading screens, in every package |
 | `installer/` | the installer and launcher (Tauri; Windows and Linux) |
 | `backend/` | Cloudflare Worker for translation contributions and releases (separate project) |
 

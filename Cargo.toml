@@ -11,6 +11,7 @@ members = [
     "remastered/native/runtime",
     "graphics/runtime",
     "installer",
+    "loading",
     "translated/translator",
     "translated/tools/gw2-dat-tool",
     "translated/tools/gw2-translate",
@@ -20,7 +21,7 @@ members = [
     "remastered/tools/texpack",
     "remastered/tools/texrdo",
 ]
-default-members = ["core", "enhanced", "translated", "remastered/native/runtime", "graphics/runtime", "installer"]
+default-members = ["core", "enhanced", "translated", "remastered/native/runtime", "graphics/runtime", "loading", "installer"]
 exclude = ["backend"]
 resolver = "3"
 

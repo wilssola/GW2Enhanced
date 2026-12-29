@@ -14,6 +14,10 @@ Um mod não oficial, do lado do cliente, para **Guild Wars 2**, com três recurs
 | **HD Textures** ([`remastered/`](remastered/README.md)) | Entrega versões das texturas do jogo ampliadas por IA (2x, e 4x para o seu personagem) a partir de um pacote HD separado ([download no Nexus Mods](https://www.nexusmods.com/guildwars2/mods/10)). |
 | **Graphics** ([`graphics/`](graphics/README.md)) | Saída HDR de verdade (scRGB ou HDR10), bloom, oclusão de ambiente, reflexos, raios de luz, sombras de contato, efeitos de lente, correção de cor e modo foto, por cima do próprio renderizador do jogo. |
 
+Com qualquer um deles, as telas de carregamento também podem ficar mais curtas: o jogo carrega vários arquivos ao mesmo
+tempo, em vez de um por vez ([`loading/`](loading/README.md)). Isso vem desligado: marque **Telas de carregamento mais
+curtas** no overlay e abra o jogo de novo.
+
 Tudo vem em **um único arquivo, `msimg32.dll`**, colocado ao lado do `Gw2-64.exe`. Os arquivos do jogo (`Gw2.dat`, `Gw2-64.exe`) nunca são modificados, e remover a DLL restaura o jogo original.
 
 ![Original vs HD: wall](docs/images/hd-wall.jpg)
@@ -164,6 +168,7 @@ O `GW2Enhanced\config.ini` na pasta do jogo guarda as configurações compartilh
 | `log_graphics` | `0` | Log dos gráficos: `GW2Graphics\gw2graphics_log.txt` |
 | `graphics_setup_done` | `false` | A parte dos gráficos da configuração inicial foi concluída ou pulada (`false` mostra de novo) |
 | `check_updates` | `true` | Procurar uma nova versão ao iniciar |
+| `faster_loading` | `0` | Telas de carregamento mais curtas, a partir da próxima vez que o jogo abrir (a caixa acima das abas) |
 
 Os logs ficam **desligados por padrão**: nenhum arquivo de log é escrito. Ao relatar um problema, primeiro ligue os **Logs** da parte que
 está com problema na aba Health do overlay (vale na hora), reproduza o problema e então anexe esse arquivo (e
@@ -185,7 +190,8 @@ Suas configurações (`config.ini`) e suas próprias traduções nunca são toca
 
 - **Uma DLL proxy.** O `Gw2-64.exe` importa o `msimg32.dll`, uma pequena biblioteca do Windows (5 funções) que não está na
   lista KnownDLLs, então o Windows carrega primeiro a cópia que está na pasta do jogo. A nossa repassa essas 5 funções para a verdadeira em
-  System32 e inicia os recursos em suas próprias threads, nunca sob o loader lock.
+  System32 e inicia os recursos em suas próprias threads, nunca sob o loader lock. A única exceção são as telas de
+  carregamento mais curtas, que precisam estar prontas antes de o código do próprio jogo rodar.
 - **Isolamento.** Cada recurso inicia dentro da sua própria proteção: se um falhar (por exemplo, depois de um patch do jogo), ele se desliga,
   diz o porquê na aba Health e no log, e os outros continuam rodando.
 - **Translation** intercepta as funções em que o jogo transforma um id de string em texto, e troca pelo texto traduzido
@@ -292,6 +298,7 @@ baixados (com versão fixa e SHA-256 verificado) e o modelo grande é convertido
 | `enhanced/` | a DLL: ponto de entrada, proxy, o overlay compartilhado e a aba Health |
 | `core/` | infraestrutura compartilhada: busca de assinaturas entre builds, o registro de saúde |
 | `translated/`, `remastered/`, `graphics/` | os três recursos (bibliotecas compiladas dentro do `msimg32.dll`), suas ferramentas e documentação |
+| `loading/` | as telas de carregamento mais curtas, em todos os pacotes |
 | `installer/` | o instalador e launcher (Tauri; Windows e Linux) |
 | `backend/` | Cloudflare Worker para as contribuições de tradução e as versões (projeto separado) |
 

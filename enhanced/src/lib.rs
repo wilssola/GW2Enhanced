@@ -3,9 +3,10 @@
 //! Which features are inside is chosen at build time (cargo features `translation`, `textures`, `graphics`, all on
 //! by default): each project builds the same DLL, and building all of them gives one DLL with the three mods.
 //!
-//! `DllMain` only spawns a thread (nothing runs under the loader lock). Each feature starts inside its own
-//! panic guard, so one that fails never stops the others. The features' panels share one overlay (one hook
-//! on `Present`; the game cannot have several).
+//! `DllMain` spawns a thread, where everything starts but the shorter loading screens (`gw2loading`): those have to be
+//! in place before the game's own code runs, so they start right there, under the loader lock. Each feature starts
+//! inside its own panic guard, so one that fails never stops the others. The features' panels share one overlay (one
+//! hook on `Present`; the game cannot have several).
 
 mod hotkeys;
 mod proxy;
@@ -78,6 +79,10 @@ fn init(module: usize) {
         logs::HOST.init(&dir.join("gw2enhanced_log.txt"));
     }
     logs::HOST.write(&format!("GW2 Enhanced {} starting", update::current_version()));
+    // They started before there was a log.
+    for e in registry::snapshot().iter().filter(|e| e.feature == gw2loading::FEATURE) {
+        logs::HOST.write(&format!("{} / {}: {:?}", e.feature, e.item, e.state));
+    }
     let mut threads = Vec::new();
     // Each feature has its own panic guard and thread: they hook at different moments and one must not wait for another.
     #[cfg(feature = "translation")]
@@ -451,6 +456,7 @@ impl ImguiRenderLoop for Overlay {
             .flags(WindowFlags::NO_COLLAPSE)
             .build(|| {
                 language_picker(ui);
+                loading_switch(ui);
                 let select = self.select.take();
                 self.tab = None;
                 let tab = &mut self.tab;
@@ -549,6 +555,22 @@ fn language_picker(ui: &Ui) {
                 registry::report("overlay", "language", State::Degraded(format!("could not save ui_language: {e}")));
             }
         }
+    }
+}
+
+/// The shorter loading screens, off by default. Above the tabs too: they are in every package.
+fn loading_switch(ui: &Ui) {
+    let mut on = gw2loading::chosen();
+    if ui.checkbox(tr("Shorter loading screens###faster-loading", "Telas de carregamento mais curtas###faster-loading"), &mut on)
+        && let Err(e) = gw2loading::choose(on)
+    {
+        registry::report("overlay", "loading", State::Degraded(format!("could not save faster_loading: {e}")));
+    }
+    if gw2loading::waits_for_restart() {
+        dim_text(ui, tr(
+            "Takes effect the next time you open the game.",
+            "Vale a partir da próxima vez que você abrir o jogo.",
+        ));
     }
 }
 
@@ -818,6 +840,10 @@ fn install_overlay(module: usize) {
 pub extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut c_void) -> i32 {
     if reason == DLL_PROCESS_ATTACH {
         unsafe { DisableThreadLibraryCalls(module) };
+        // Not `guarded`: when it is off, as it is by default, there is nothing to report.
+        if std::panic::catch_unwind(gw2loading::init).is_err() {
+            registry::report(gw2loading::FEATURE, "", State::Off("panicked while starting".into()));
+        }
         let m = module as usize;
         let _ = std::thread::Builder::new()
             .name("gw2enhanced-init".into())

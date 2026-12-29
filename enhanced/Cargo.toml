@@ -19,6 +19,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 gw2enhanced-core = { path = "../core" }
+# In every package: shorter loading screens, whichever features are in.
+gw2loading = { path = "../loading" }
 gw2remastered = { path = "../remastered/native/runtime", optional = true }
 gw2graphics = { path = "../graphics/runtime", optional = true }
 gw2translated = { path = "../translated", optional = true }
