@@ -61,6 +61,8 @@ const SAMPLER_GET_DESC: usize = 7; // IUnknown 3 + DeviceChild 4
 
 static LEVEL: AtomicU32 = AtomicU32::new(DEFAULT_LEVEL);
 static BIAS: AtomicU32 = AtomicU32::new(0); // 0.0f32
+/// Added for a scene DLSS enlarges (`set_scene_bias`), whatever the settings and the `Enabled` switch say.
+static SCENE_BIAS: AtomicU32 = AtomicU32::new(0);
 /// Bumped whenever a setting changes: cache entries of an older generation are rebuilt on next use.
 static GEN: AtomicU32 = AtomicU32::new(1);
 
@@ -145,22 +147,50 @@ pub fn bias() -> f32 {
     f32::from_bits(BIAS.load(Relaxed))
 }
 
+/// What DLSS adds to the mip level of the world's textures (0: nothing, the scene has the picture's size). It is DLSS's own, so it stays
+/// while the effects are switched off, and it goes past the range of the player's setting.
+pub fn set_scene_bias(v: f32) {
+    if SCENE_BIAS.swap(v.to_bits(), Relaxed) != v.to_bits() {
+        GEN.fetch_add(1, Relaxed);
+        reset_counters();
+    }
+}
+
+fn scene_bias() -> f32 {
+    f32::from_bits(SCENE_BIAS.load(Relaxed))
+}
+
+/// The settings in force: level, the player's bias, DLSS's.
+fn settings() -> Settings {
+    Settings::of(level(), bias(), scene_bias(), crate::gate::user_enabled())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    pub level: u32,
+    pub bias: f32,
+    pub scene_bias: f32,
+}
+
+impl Settings {
+    /// The mod switched off takes the player's two settings with it, not DLSS's.
+    pub fn of(level: u32, bias: f32, scene_bias: f32, user_enabled: bool) -> Settings {
+        let (level, bias) = if user_enabled { (level, bias) } else { (0, 0.0) };
+        Settings { level, bias, scene_bias }
+    }
+
+    /// Whether any sampler would be another one.
+    pub fn active(&self) -> bool {
+        self.level >= 2 || self.bias != 0.0 || self.scene_bias != 0.0
+    }
+}
+
 /// Applies the config at start.
 pub fn init(level: u32, bias: f32, filters: u32) {
     set_level(level);
     set_filters(filters);
     set_bias(bias);
     log!("aniso: configured (level {}, mip bias {}, filters {})", self::level(), self::bias(), self::filters());
-}
-
-/// True when anything would be substituted right now (a setting is on and the mod is not switched off).
-fn active() -> bool {
-    active_for(level(), bias(), crate::gate::user_enabled())
-}
-
-/// Pure form of `active` (tested): nothing is substituted while the mod is switched off or both settings are neutral.
-pub fn active_for(level: u32, bias: f32, user_enabled: bool) -> bool {
-    user_enabled && (level >= 2 || bias != 0.0)
 }
 
 // ---- the decision (pure) ---------------------------------------------------------------------------------
@@ -197,8 +227,8 @@ fn tiles(a: u32) -> bool {
     matches!(a, ADDR_WRAP | ADDR_MIRROR | ADDR_MIRROR_ONCE)
 }
 
-/// What to do with a sampler of desc `d` for the settings `level` (0/1 = off) and `bias`.
-pub fn plan(d: &Desc, level: u32, bias: f32) -> Verdict {
+/// What to do with a sampler of desc `d` for the settings `s` (level 0/1 = off).
+pub fn plan(d: &Desc, s: Settings) -> Verdict {
     if d.filter & FILTER_COMPARISON_BIT != 0 {
         return Verdict::Comparison;
     }
@@ -213,13 +243,13 @@ pub fn plan(d: &Desc, level: u32, bias: f32) -> Verdict {
     if !world {
         return Verdict::OtherFilter;
     }
-    let level = clamp_level(level);
+    let level = clamp_level(s.level);
     let mut n = *d;
     if level >= 2 {
         n.filter = FILTER_ANISOTROPIC;
         n.max_aniso = if d.filter == FILTER_ANISOTROPIC { d.max_aniso.max(level).min(16) } else { level };
     }
-    let bias = clamp_bias(bias);
+    let bias = clamp_bias(s.bias) + s.scene_bias;
     if bias != 0.0 && d.bias.is_finite() {
         n.bias = (d.bias + bias).clamp(-16.0, 15.99);
     }
@@ -309,11 +339,11 @@ unsafe fn create_like(like: Obj, d: &Desc) -> Obj {
 }
 
 /// Evaluates one sampler for the current settings and returns the modified copy (null = bind the original).
-unsafe fn evaluate(smp: Obj, level: u32, bias: f32) -> Obj {
+unsafe fn evaluate(smp: Obj, s: Settings) -> Obj {
     unsafe {
         SEEN.fetch_add(1, Relaxed);
         let d = get_desc(smp);
-        let verdict = match plan(&d, level, bias) {
+        let verdict = match plan(&d, s) {
             Verdict::Change(_) if filter_class(&d) & filters() == 0 => Verdict::Same,
             v => v,
         };
@@ -365,11 +395,13 @@ unsafe fn evaluate(smp: Obj, level: u32, bias: f32) -> Obj {
 /// `smp` must point to `num` sampler pointers (null allowed) that are live `ID3D11SamplerState` objects.
 pub unsafe fn translate(smp: *const Obj, num: u32, out: &mut [Obj; 16]) -> bool {
     CALLS.fetch_add(1, Relaxed);
-    if num == 0 || num > 16 || smp.is_null() || !active() {
+    let settings = settings();
+    if num == 0 || num > 16 || smp.is_null() || !settings.active() {
         return false;
     }
     let Ok(mut cache) = CACHE.try_lock() else { return false };
-    let (level, bias, epoch) = (level(), bias(), GEN.load(Relaxed));
+    // The `Enabled` switch changes the settings too, without a new generation.
+    let epoch = GEN.load(Relaxed) << 1 | crate::gate::user_enabled() as u32;
     let mut changed = false;
     for i in 0..num as usize {
         let p = unsafe { *smp.add(i) };
@@ -396,7 +428,7 @@ pub unsafe fn translate(smp: *const Obj, num: u32, out: &mut [Obj; 16]) -> bool 
         } else if slot.modified != 0 {
             unsafe { release(slot.modified as Obj) };
         }
-        let m = unsafe { evaluate(p, level, bias) };
+        let m = unsafe { evaluate(p, settings) };
         cache.slots[pos] = Slot { key: p as usize, epoch, modified: m as usize };
         if !m.is_null() {
             out[i] = m;
@@ -408,13 +440,11 @@ pub unsafe fn translate(smp: *const Obj, num: u32, out: &mut [Obj; 16]) -> bool 
 
 /// Debug capture / overlay line.
 pub fn status_text() -> String {
-    let (l, b) = (level(), bias());
-    if l < 2 && b == 0.0 {
-        return "off (aniso_level 0/1 and mip_bias 0: the game's own samplers)".to_string();
+    let s = settings();
+    if !s.active() {
+        return if crate::gate::user_enabled() { "off (aniso_level 0/1 and mip_bias 0: the game's own samplers)" } else { "off (mod disabled)" }.to_string();
     }
-    if !crate::gate::user_enabled() {
-        return "off (mod disabled)".to_string();
-    }
+    let (l, b) = (s.level, s.bias + s.scene_bias);
     if !crate::d3d::ps_set_samplers_hooked() {
         return "not hooked (PSSetSamplers); samplers stay the game's own".to_string();
     }

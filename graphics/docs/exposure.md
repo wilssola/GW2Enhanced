@@ -34,6 +34,8 @@ Our passes (`shaders/exposure.hlsl`, one triangle each, only mod-owned targets, 
    (sigma 0.5 EV), so a step of 2 EV or more is never averaged across. Result: the base layer B2 (x = blurred, y = raw,
    z = valid share).
 
+The blocks are pixels of the screen: a scene DLSS has drawn smaller is read as if it were enlarged.
+
 Cost, 3440x1440: `ps_lum` dominates (310k texels x 16 scene taps + 16 depth taps); the rest runs on 215x90 texels or less.
 Estimated 0.2-0.5 ms on a mid-range GPU with both features on, about 0.15-0.3 ms with only auto exposure (no blur passes). Not
 measured in the game. With both strengths at 0 nothing runs except one 32-byte constant-buffer write and three binds per frame.

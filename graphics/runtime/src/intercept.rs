@@ -34,9 +34,10 @@ pub enum Method {
     ResizeBuffers,
     CreateVertexShader,
     PsSetSamplers,
+    RsSetViewports,
 }
 
-pub const NMETH: usize = 19;
+pub const NMETH: usize = 20;
 
 pub const ALL: [Method; NMETH] = [
     Method::OmSet,
@@ -58,6 +59,7 @@ pub const ALL: [Method; NMETH] = [
     Method::ResizeBuffers,
     Method::CreateVertexShader,
     Method::PsSetSamplers,
+    Method::RsSetViewports,
 ];
 
 /// The object class a method belongs to.
@@ -91,6 +93,7 @@ impl Method {
             Method::ResizeBuffers => "ResizeBuffers",
             Method::CreateVertexShader => "CreateVertexShader",
             Method::PsSetSamplers => "PSSetSamplers",
+            Method::RsSetViewports => "RSSetViewports",
         }
     }
 
@@ -116,6 +119,7 @@ impl Method {
             Method::ResizeBuffers => vt::SWAPCHAIN_RESIZE_BUFFERS,
             Method::CreateVertexShader => vt::DEV_CREATE_VERTEX_SHADER,
             Method::PsSetSamplers => vt::CTX_PS_SET_SAMPLERS,
+            Method::RsSetViewports => vt::CTX_RS_SET_VIEWPORTS,
         }
     }
 
@@ -130,6 +134,7 @@ impl Method {
             | Method::DrawIndexedInstanced
             | Method::PsSetShader
             | Method::PsSetSamplers
+            | Method::RsSetViewports
             | Method::CopyResource
             | Method::CopySubresource
             | Method::ResolveSubresource => Class::Context,
@@ -262,6 +267,7 @@ mod tests {
             (Method::ResizeBuffers, 13),
             (Method::CreateVertexShader, 12),
             (Method::PsSetSamplers, 10),
+            (Method::RsSetViewports, 44),
         ];
         assert_eq!(want.len(), NMETH);
         for (m, idx) in want {

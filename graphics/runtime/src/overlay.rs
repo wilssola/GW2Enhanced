@@ -17,8 +17,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindow
 use crate::config::{Config, HdrOutput};
 use gw2enhanced_core::i18n::tr;
 use gw2enhanced_core::trf;
+use crate::antialias::{self, Antialias, DlssMode, Support};
 use crate::output::OutputMode;
-use crate::{ao, calib, d3d, datapath, depthstats, debugshot, furmask, furpick, gate, halo, hdr10, hdr_shaders, log, output, photo, recorder, resolve, shaders, shafts, ssr, upgrade};
+use crate::{ao, calib, d3d, datapath, depthstats, debugshot, furmask, furpick, gameoptions, gate, halo, hdr10, hdr_shaders, log, output, photo, recorder, resolve, shaders, shafts, ssr, upgrade};
 
 pub const PAPER_WHITE_RANGE: (f32, f32) = (80.0, 400.0);
 pub const PEAK_RANGE: (f32, f32) = (400.0, 4000.0);
@@ -158,6 +159,36 @@ fn help(ui: &Ui, text: &str) {
     ui.text_wrapped(text);
 }
 
+/// Something the player has to know or do, wrapped like `help`.
+fn notice(ui: &Ui, text: &str) {
+    let _t = ui.push_style_color(StyleColor::Text, ui_col([1.0, 0.7, 0.3, 1.0]));
+    ui.text_wrapped(text);
+}
+
+/// Why DLAA, or both DLAA and DLSS, cannot be turned on now; None: they can.
+fn locked_text(support: Option<Support>) -> Option<&'static str> {
+    Some(match support {
+        Some(Support::Yes) if gameoptions::antialiasing() => tr(
+            "To use DLAA or DLSS, set Antialiasing to None in the game's graphics options.",
+            "Para usar DLAA ou DLSS, deixe o Antisserrilhado em Nenhum nas opções gráficas do jogo.",
+        ),
+        Some(Support::Yes) if gameoptions::sampling() => tr(
+            "To use DLAA, set Render Sampling to Native in the game's graphics options.",
+            "Para usar DLAA, deixe a Amostragem de renderização em Nativo nas opções gráficas do jogo.",
+        ),
+        Some(Support::Yes) => return None,
+        None => tr("Checking whether this computer can run them...", "Verificando se este computador consegue usá-los..."),
+        Some(Support::Card) => tr("They need an NVIDIA RTX graphics card.", "Eles precisam de uma placa de vídeo NVIDIA RTX."),
+        Some(Support::Driver) => tr("Your NVIDIA driver is too old. Update it and restart the game.", "O seu driver da NVIDIA é antigo demais. Atualize-o e reinicie o jogo."),
+        Some(Support::System) => tr("Your Windows version is too old for them.", "A sua versão do Windows é antiga demais para eles."),
+        Some(Support::File) => tr(
+            "The file nvngx_dlss.dll is missing. Put it in the GW2Graphics folder and restart the game.",
+            "Falta o arquivo nvngx_dlss.dll. Coloque-o na pasta GW2Graphics e reinicie o jogo.",
+        ),
+        Some(Support::Other) => tr("They cannot run on this computer. The log has the details.", "Eles não funcionam neste computador. O log tem os detalhes."),
+    })
+}
+
 /// The name of a calibration pattern, for the on-screen title (`calib::name` is the log's).
 fn calib_name(p: u8) -> &'static str {
     match p {
@@ -279,12 +310,19 @@ impl Overlay {
         let scale = furpick::ui_scale(ui.io().display_size[1]);
         // Negative item width: the widget takes the window width minus the label room, so labels are never cut.
         let _iw = ui.push_item_width(furpick::item_width(ui.window_size()[0], scale));
-        // One switch for the whole graphics mod (saved as `enabled`), first in the tab like the other features' switches:
+        // DLAA and DLSS are switches of their own: they work with the graphics off.
+        self.sec_antialias(ui);
+        ui.separator();
+        // One switch for the whole graphics mod (saved as `enabled`), at the top of the tab like the other features' switches:
         // off stops the effects AND the float targets, HDR shaders and resolve, so it is also the A/B against the engine.
         // The per-effect switches below are kept.
         let mut on = self.cfg.enabled && !crate::toggles::master_off();
         if ui.checkbox(tr("Graphics on", "Gráficos ligados"), &mut on) {
             self.set_graphics_on(on);
+        }
+        // The effects need a scene in float, and the engine makes its targets once.
+        if on && crate::upgrade::active() && gameoptions::scene_seen() && !crate::upgrade::float_scene_exists() {
+            notice(ui, tr("Restart the game to see the effects.", "Reinicie o jogo para ver os efeitos."));
         }
         help(ui, tr(
             "Off: the game's original look, from the next frame. With HDR output the final conversion stays on (plain SDR brightness); a full revert of HDR output needs a restart.",
@@ -377,6 +415,79 @@ impl Overlay {
             .build(|| self.body(ui));
         if !open {
             VISIBLE.store(false, Ordering::Relaxed);
+        }
+    }
+
+    /// DLAA and DLSS, one at a time. While something one of them needs is missing its box is off and locked, with the reason below; the
+    /// player's choice is kept and comes back.
+    fn sec_antialias(&mut self, ui: &Ui) {
+        let support = antialias::support();
+        let able = |a| support == Some(Support::Yes) && antialias::allowed_now(a) == a;
+        let now = Some(self.cfg.antialias()).filter(|a| able(*a)).unwrap_or_default();
+        let working = antialias::working().filter(|_| antialias::running() == now);
+        {
+            let _locked = ui.begin_disabled(!able(Antialias::Dlaa));
+            let mut on = now == Antialias::Dlaa;
+            if ui.checkbox(tr("DLAA on", "DLAA ligado"), &mut on) {
+                self.set_antialias(on, false);
+            }
+        }
+        let mut text = tr("Smooths the edges at your full resolution.", "Suaviza as bordas na sua resolução completa.").to_string();
+        if let Some((w, h)) = working.filter(|_| now == Antialias::Dlaa).map(|s| s.output) {
+            text += &trf!(" Working at {w}x{h}.", " Funcionando em {w}x{h}.");
+        }
+        help(ui, &text);
+        {
+            let _locked = ui.begin_disabled(!able(Antialias::Dlss(self.cfg.dlss_mode)));
+            let mut on = now.dlss().is_some();
+            if ui.checkbox(tr("DLSS on", "DLSS ligado"), &mut on) {
+                self.set_antialias(false, on);
+            }
+            if now.dlss().is_some() {
+                let names = DlssMode::ALL.map(|m| match m {
+                    DlssMode::Quality => tr("Quality", "Qualidade"),
+                    DlssMode::Balanced => tr("Balanced", "Equilibrado"),
+                    DlssMode::Performance => tr("Performance", "Desempenho"),
+                });
+                let mut idx = DlssMode::ALL.iter().position(|m| *m == self.cfg.dlss_mode).unwrap_or(0);
+                if ui.combo_simple_string(tr("DLSS mode", "Modo do DLSS"), &mut idx, &names) {
+                    self.cfg.dlss_mode = DlssMode::ALL[idx];
+                    self.set_antialias(false, true);
+                }
+            }
+        }
+        let mut text = tr("Draws the scene smaller and rebuilds it at your resolution.", "Desenha a cena menor e a reconstrói na sua resolução.").to_string();
+        if let Some(((w, h), (ow, oh))) = working.filter(|_| now.dlss().is_some()).map(|s| (s.scene, s.output)) {
+            text += &trf!(" Working from {w}x{h} to {ow}x{oh}.", " Funcionando de {w}x{h} para {ow}x{oh}.");
+        }
+        help(ui, &text);
+        if let Some(why) = locked_text(support) {
+            notice(ui, why);
+        }
+        if now != Antialias::Off && antialias::failed() {
+            notice(ui, tr("It stopped because something went wrong. Turn it off and on to try again.", "Parou porque algo deu errado. Desligue e ligue para tentar de novo."));
+        } else if now.dlss().is_some() && antialias::scale_missing() {
+            notice(ui, tr(
+                "The modes do not work in this version of the game. Choose Subsample in the game's Render Sampling instead.",
+                "Os modos não funcionam nesta versão do jogo. Escolha a opção abaixo de Nativo na Amostragem de renderização do jogo.",
+            ));
+        }
+        help(ui, tr(
+            "Made with the NVIDIA DLSS SDK. NVIDIA RTX is a trademark of NVIDIA Corporation.",
+            "Feito com o NVIDIA DLSS SDK. NVIDIA RTX é uma marca da NVIDIA Corporation.",
+        ));
+    }
+
+    /// From the next frame on, and kept right away like the switch of the graphics.
+    fn set_antialias(&mut self, dlaa: bool, dlss: bool) {
+        (self.cfg.dlaa, self.cfg.dlss) = (dlaa, dlss);
+        let wanted = self.cfg.antialias();
+        antialias::set_wanted(wanted);
+        log!("overlay: DLAA and DLSS: {wanted:?}");
+        let mut saved = Config::load(&self.path);
+        (saved.dlaa, saved.dlss, saved.dlss_mode) = (dlaa, dlss, self.cfg.dlss_mode);
+        if let Err(e) = saved.save(&self.path) {
+            log!("overlay: could not save {wanted:?} to {}: {e}", self.path.display());
         }
     }
 

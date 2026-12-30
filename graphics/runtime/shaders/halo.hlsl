@@ -17,7 +17,9 @@
 //   clamped to 8; the colour keeps the pixel's hue: source = linear * e / m.
 // light_adjust_hdr.hlsl has a copy of source_of() for its debug view: keep both identical.
 //
-// c0.x = weight of an upsample draw, c0.yz = size of the target being drawn (down and up passes).
+// c0.x = weight of an upsample draw, c0.yz = size of the target being drawn (down and up passes) or, in ps_mean and ps_source,
+// the size the scene has on the screen. All "pixels" above are pixels of that size: a scene drawn smaller is read as if it were
+// enlarged, so the glow covers the same part of the picture.
 
 cbuffer params : register(b0)
 {
@@ -58,12 +60,12 @@ float4 bilerp(Texture2D<float4> t, float2 p)
     return lerp(lerp(v00, v10, f.x), lerp(v01, v11, f.x), f.y);
 }
 
-// Linear light of a scene pixel; NaN, negative and absurd values are tamed (max returns the non-NaN operand).
+// Linear light of the scene at pixel `p` of the screen; NaN, negative and absurd values are tamed (max returns the non-NaN operand).
 float3 scene_lin(int2 p)
 {
     uint w, h;
     t0.GetDimensions(w, h);
-    int2 q = clamp(p, int2(0, 0), int2(w, h) - 1);
+    int2 q = clamp(int2(floor((float2(p) + 0.5) * (float2(w, h) / c0.yz))), int2(0, 0), int2(w, h) - 1);
     float3 c = min(max(t0.Load(int3(q.x, q.y, 0)).rgb, 0.0), 8.0);
     return c * c;
 }

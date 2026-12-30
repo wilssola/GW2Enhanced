@@ -108,8 +108,13 @@ pub fn wanted_for(user_enabled: bool, substitution: bool, smaa: bool, sharpen: f
     user_enabled && substitution && (a || b)
 }
 
+/// SMAA runs: it rests while DLAA or DLSS smooths the edges, for a second pass would only soften the picture.
+fn smaa_runs() -> bool {
+    smaa() && crate::antialias::running() == crate::antialias::Antialias::Off
+}
+
 fn wanted() -> bool {
-    wanted_for(crate::gate::user_enabled(), shaders::substitution_enabled(), smaa(), sharpen())
+    wanted_for(crate::gate::user_enabled(), shaders::substitution_enabled(), smaa_runs(), sharpen())
 }
 
 /// Applies the config at start and starts the background compile.
@@ -505,7 +510,7 @@ unsafe fn apply(ctx: Obj) -> Option<Obj> {
                 }
             }
             let a = g.as_mut().expect("just created");
-            a.run(dev, ctx, srv, (width, height), smaa(), threshold(), sharpen())
+            a.run(dev, ctx, srv, (width, height), smaa_runs(), threshold(), sharpen())
         };
         release(dev);
         let Some(out) = out else {
@@ -520,7 +525,7 @@ unsafe fn apply(ctx: Obj) -> Option<Obj> {
         SIZE.store(((width as u64) << 32) | height as u64, Relaxed);
         let n = APPLIED.fetch_add(1, Relaxed) + 1;
         if n == 1 {
-            log!("aa: first frame applied (smaa {}, threshold {}, sharpen {}, {}x{})", smaa(), threshold(), sharpen(), width, height);
+            log!("aa: first frame applied (smaa {}, threshold {}, sharpen {}, {}x{})", smaa_runs(), threshold(), sharpen(), width, height);
         }
         Some(srv)
     }
@@ -528,7 +533,10 @@ unsafe fn apply(ctx: Obj) -> Option<Obj> {
 
 /// Debug capture / overlay line.
 pub fn status_text() -> String {
-    let (a, b) = passes_for(smaa(), sharpen());
+    let (a, b) = passes_for(smaa_runs(), sharpen());
+    if !a && !b && smaa() {
+        return "SMAA rests: DLAA or DLSS smooths the edges".to_string();
+    }
     if !a && !b {
         return "off (smaa 0 and sharpen_strength 0)".to_string();
     }
@@ -536,6 +544,7 @@ pub fn status_text() -> String {
         return "off (mod disabled)".to_string();
     }
     let what = format!("{}{}{}", if a { format!("SMAA 1x medium (threshold {:.2})", threshold()) } else { String::new() }, if a && b { " + " } else { "" }, if b { format!("CAS sharpen {:.2}", sharpen()) } else { String::new() });
+    let what = if smaa() && !a { format!("SMAA rests (DLAA or DLSS smooths the edges), {what}") } else { what };
     if FAILED.load(Relaxed) {
         return format!("{what}: failed (see log), off");
     }

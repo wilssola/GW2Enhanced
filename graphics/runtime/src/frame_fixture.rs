@@ -113,3 +113,57 @@ pub const FRAME_PASSES: &str = r#"===== FRAME 4500 : 21 segments =====
 [arming frame capture at frame 5247]
 
 "#;
+
+/// A frame with the game's own antialiasing off (2560x1440, 2026-12-28): the combine and the copy before the UI write to targets that
+/// look the same, with nothing in between, so they are one segment of two draws (#19).
+pub const FRAME_WITHOUT_ANTIALIASING: &str = r#"
+===== FRAME 20224 : 24 segments =====
+#0  RT0 2560x1440 R8G8B8A8_UNORM
+     draws=3 dispatches=0
+#1  DS 2048x2048 D24_UNORM_S8_UINT
+     draws=25 dispatches=0
+#2  RT0 512x512 R16G16_FLOAT
+     draws=1 dispatches=0
+#3  DS 512x512 D24_UNORM_S8_UINT
+     draws=522 dispatches=0
+#4  RT0 2560x1440 B8G8R8A8_UNORM | DS 2560x1440 D24_UNORM_S8_UINT
+     draws=512 dispatches=0
+#5  RT0 2560x1440 R32_FLOAT
+     draws=1 dispatches=0
+#6  RT0 1280x720 R32_FLOAT
+     draws=1 dispatches=0
+#7  RT0 1280x720 R16G16_UNORM
+     draws=3 dispatches=0
+#8  RT0 2560x1440 R16_FLOAT
+     draws=1 dispatches=0
+#9  DS 512x512 D24_UNORM_S8_UINT
+     draws=118 dispatches=0
+#10  RT0 2560x1440 B8G8R8A8_UNORM
+     draws=35 dispatches=0
+#11  DS 512x512 D24_UNORM_S8_UINT
+     draws=235 dispatches=0
+#12  RT0 2560x1440 B8G8R8A8_UNORM
+     draws=2 dispatches=0
+#13  RT0 2560x1440 B8G8R8A8_UNORM | DS 2560x1440 D24_UNORM_S8_UINT
+     draws=463 dispatches=0
+#14  RT0 640x360 B8G8R8A8_UNORM
+     draws=1 dispatches=0
+#15  RT0 160x160 B8G8R8A8_UNORM
+     draws=1 dispatches=0
+#16  RT0 1x1 R16G16B16A16_FLOAT
+     draws=1 dispatches=0
+#17  RT0 2560x1440 B8G8R8A8_UNORM
+     draws=3 dispatches=0
+#18  RT0 640x360 B8G8R8A8_UNORM
+     draws=5 dispatches=0
+#19  RT0 2560x1440 B8G8R8A8_UNORM
+     draws=2 dispatches=0
+#20  RT0 2560x1440 B8G8R8A8_UNORM | DS 2560x1440 D24_UNORM_S8_UINT
+     draws=321 dispatches=0
+#21  RT0 512x512 B8G8R8A8_UNORM | DS 512x512 D24_UNORM_S8_UINT
+     draws=50 dispatches=0
+#22  RT0 2560x1440 R8G8B8A8_UNORM | DS 2560x1440 D24_UNORM_S8_UINT
+     draws=1 dispatches=0
+#23  RT0 0x0 UNKNOWN
+     draws=0 dispatches=0
+"#;

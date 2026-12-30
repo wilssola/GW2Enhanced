@@ -12,72 +12,76 @@ use super::*;
 /// The settings are process-wide: tests that change them take turns.
 static SERIAL: Mutex<()> = Mutex::new(());
 
+fn set(level: u32, bias: f32) -> Settings {
+    Settings { level, bias, scene_bias: 0.0 }
+}
+
 fn world() -> Desc {
     Desc { filter: 0x15, u: 1, v: 1, w: 1, bias: 0.0, max_aniso: 1, cmp: 1, border: [0.0; 4], min_lod: 0.0, max_lod: f32::MAX }
 }
 
 #[test]
 fn a_trilinear_wrapping_sampler_becomes_anisotropic() {
-    let Verdict::Change(n) = plan(&world(), 16, 0.0) else { panic!("not changed") };
+    let Verdict::Change(n) = plan(&world(), set(16, 0.0)) else { panic!("not changed") };
     assert_eq!((n.filter, n.max_aniso, n.bias), (0x55, 16, 0.0));
     // Everything else is the engine's.
     assert_eq!((n.u, n.v, n.w, n.cmp, n.min_lod, n.max_lod), (1, 1, 1, 1, 0.0, f32::MAX));
     // Bilinear with point mips counts as linear too; mirror counts as tiling.
     let d = Desc { filter: 0x14, u: 2, v: 3, w: 3, ..world() };
-    assert!(matches!(plan(&d, 8, 0.0), Verdict::Change(Desc { filter: 0x55, max_aniso: 8, .. })));
+    assert!(matches!(plan(&d, set(8, 0.0)), Verdict::Change(Desc { filter: 0x55, max_aniso: 8, .. })));
 }
 
 #[test]
 fn the_level_is_clamped_and_one_means_off() {
-    assert!(matches!(plan(&world(), 99, 0.0), Verdict::Change(Desc { max_aniso: 16, .. })));
-    assert!(matches!(plan(&world(), 2, 0.0), Verdict::Change(Desc { max_aniso: 2, .. })));
-    assert_eq!(plan(&world(), 1, 0.0), Verdict::Same);
-    assert_eq!(plan(&world(), 0, 0.0), Verdict::Same);
+    assert!(matches!(plan(&world(), set(99, 0.0)), Verdict::Change(Desc { max_aniso: 16, .. })));
+    assert!(matches!(plan(&world(), set(2, 0.0)), Verdict::Change(Desc { max_aniso: 2, .. })));
+    assert_eq!(plan(&world(), set(1, 0.0)), Verdict::Same);
+    assert_eq!(plan(&world(), set(0, 0.0)), Verdict::Same);
 }
 
 #[test]
 fn ui_post_and_comparison_samplers_are_never_touched() {
     // Post chain / fullscreen: linear, clamp on every axis.
-    assert_eq!(plan(&Desc { u: 3, v: 3, w: 3, ..world() }, 16, -0.5), Verdict::ClampOnly);
-    assert_eq!(plan(&Desc { u: 4, v: 4, w: 4, ..world() }, 16, -0.5), Verdict::ClampOnly);
+    assert_eq!(plan(&Desc { u: 3, v: 3, w: 3, ..world() }, set(16, -0.5)), Verdict::ClampOnly);
+    assert_eq!(plan(&Desc { u: 4, v: 4, w: 4, ..world() }, set(16, -0.5)), Verdict::ClampOnly);
     // Point filters (the post chain's other sampler) and every non-linear mix.
     for f in [0x0, 0x1, 0x4, 0x5, 0x10, 0x11, 0x41] {
-        assert_eq!(plan(&Desc { filter: f, ..world() }, 16, -0.5), Verdict::OtherFilter, "filter {f:#x}");
+        assert_eq!(plan(&Desc { filter: f, ..world() }, set(16, -0.5)), Verdict::OtherFilter, "filter {f:#x}");
     }
     // Comparison filters (shadow maps).
     for f in [0x80, 0x94, 0x95, 0xd5] {
-        assert_eq!(plan(&Desc { filter: f, ..world() }, 16, -0.5), Verdict::Comparison, "filter {f:#x}");
+        assert_eq!(plan(&Desc { filter: f, ..world() }, set(16, -0.5)), Verdict::Comparison, "filter {f:#x}");
     }
     // A sampler that cannot leave mip 0 (UI atlases, the overlay font sampler).
-    assert_eq!(plan(&Desc { max_lod: 0.0, ..world() }, 16, -0.5), Verdict::NoMips);
-    assert_eq!(plan(&Desc { min_lod: 3.0, max_lod: 3.0, ..world() }, 16, -0.5), Verdict::NoMips);
-    assert_eq!(plan(&Desc { max_lod: f32::NAN, ..world() }, 16, -0.5), Verdict::NoMips);
+    assert_eq!(plan(&Desc { max_lod: 0.0, ..world() }, set(16, -0.5)), Verdict::NoMips);
+    assert_eq!(plan(&Desc { min_lod: 3.0, max_lod: 3.0, ..world() }, set(16, -0.5)), Verdict::NoMips);
+    assert_eq!(plan(&Desc { max_lod: f32::NAN, ..world() }, set(16, -0.5)), Verdict::NoMips);
 }
 
 #[test]
 fn an_engine_anisotropic_sampler_is_raised_never_lowered() {
     let d = Desc { filter: 0x55, max_aniso: 4, ..world() };
-    assert!(matches!(plan(&d, 16, 0.0), Verdict::Change(Desc { max_aniso: 16, .. })));
+    assert!(matches!(plan(&d, set(16, 0.0)), Verdict::Change(Desc { max_aniso: 16, .. })));
     let d = Desc { filter: 0x55, max_aniso: 16, ..world() };
-    assert_eq!(plan(&d, 8, 0.0), Verdict::Same, "an engine level above ours stays");
-    assert_eq!(plan(&Desc { max_aniso: 16, ..d }, 16, 0.0), Verdict::Same);
+    assert_eq!(plan(&d, set(8, 0.0)), Verdict::Same, "an engine level above ours stays");
+    assert_eq!(plan(&Desc { max_aniso: 16, ..d }, set(16, 0.0)), Verdict::Same);
 }
 
 #[test]
 fn the_mip_bias_is_added_and_clamped_and_can_work_alone() {
-    let Verdict::Change(n) = plan(&Desc { bias: 0.25, ..world() }, 16, -0.5) else { panic!() };
+    let Verdict::Change(n) = plan(&Desc { bias: 0.25, ..world() }, set(16, -0.5)) else { panic!() };
     assert!((n.bias - -0.25).abs() < 1e-6);
     // Bias only: the filter is the engine's.
-    let Verdict::Change(n) = plan(&world(), 0, -0.3) else { panic!() };
+    let Verdict::Change(n) = plan(&world(), set(0, -0.3)) else { panic!() };
     assert_eq!((n.filter, n.max_aniso), (0x15, 1));
     assert!((n.bias - -0.3).abs() < 1e-6);
     // D3D's limits.
-    let Verdict::Change(n) = plan(&Desc { bias: -15.9, ..world() }, 0, -1.0) else { panic!() };
+    let Verdict::Change(n) = plan(&Desc { bias: -15.9, ..world() }, set(0, -1.0)) else { panic!() };
     assert_eq!(n.bias, -16.0);
     // A broken bias from the engine is left alone.
-    assert!(matches!(plan(&Desc { bias: f32::NAN, ..world() }, 16, -0.3), Verdict::Change(Desc { filter: 0x55, .. })));
+    assert!(matches!(plan(&Desc { bias: f32::NAN, ..world() }, set(16, -0.3)), Verdict::Change(Desc { filter: 0x55, .. })));
     // Out of range settings are clamped.
-    let Verdict::Change(n) = plan(&world(), 0, -9.0) else { panic!() };
+    let Verdict::Change(n) = plan(&world(), set(0, -9.0)) else { panic!() };
     assert_eq!(n.bias, -1.0);
 }
 
@@ -85,11 +89,25 @@ fn the_mip_bias_is_added_and_clamped_and_can_work_alone() {
 fn settings_clamp_and_the_mod_off_switch_wins() {
     assert_eq!((clamp_level(0), clamp_level(16), clamp_level(99)), (0, 16, 16));
     assert_eq!((clamp_bias(f32::NAN), clamp_bias(-5.0), clamp_bias(5.0)), (0.0, -1.0, 0.5));
-    assert!(active_for(16, 0.0, true));
-    assert!(active_for(0, -0.3, true));
-    assert!(!active_for(0, 0.0, true), "neutral settings substitute nothing");
-    assert!(!active_for(1, 0.0, true));
-    assert!(!active_for(16, -0.3, false), "the mod switched off: vanilla samplers");
+    let active = |level, bias, on| Settings::of(level, bias, 0.0, on).active();
+    assert!(active(16, 0.0, true));
+    assert!(active(0, -0.3, true));
+    assert!(!active(0, 0.0, true), "neutral settings substitute nothing");
+    assert!(!active(1, 0.0, true));
+    assert!(!active(16, -0.3, false), "the mod switched off: vanilla samplers");
+}
+
+#[test]
+fn the_bias_of_dlss_adds_to_the_player_s_and_stays_with_the_mod_off() {
+    let bias = |s: Settings| match plan(&world(), s) {
+        Verdict::Change(n) => (n.filter, n.bias),
+        v => panic!("{v:?}"),
+    };
+    assert_eq!(bias(Settings::of(16, -0.5, -2.0, true)), (0x55, -2.5), "past the range of the setting");
+    let off = Settings::of(16, -0.5, -1.5, false);
+    assert!(off.active());
+    assert_eq!(bias(off), (0x15, -1.5), "none of the mod's own");
+    assert!(!Settings::of(16, -0.5, 0.0, false).active());
 }
 
 #[test]

@@ -116,6 +116,7 @@ fn make(g: &Gpu) -> Exposure {
     unsafe { Exposure::new(g.dev.as_raw(), blobs()).expect("Exposure::new") }
 }
 
+/// `n`: the width and height the scene has on the screen.
 fn run(g: &Gpu, ex: &mut Exposure, srv: &ID3D11ShaderResourceView, n: usize, depth: Option<&ID3D11Texture2D>, p: &RunParams) {
     let ok = unsafe { ex.run(g.dev.as_raw(), g.ctx.as_raw(), srv.as_raw(), (n as u32, n as u32), depth.map(|d| d.as_raw()), p) };
     assert!(ok, "Exposure::run failed");
@@ -709,5 +710,24 @@ fn the_light_adjust_output_stays_finite_with_junk_input_and_extreme_state() {
                 assert!(o[0].max(o[1]).max(o[2]) < 1.0e4, "huge output at pixel {i}");
             }
         }
+    }
+}
+
+#[test]
+fn a_scene_drawn_smaller_is_measured_like_one_of_the_size_of_the_screen() {
+    let _l = crate::testlock::lock();
+    let Some(g) = gpu() else { return };
+    let _s = Settings::set(1.0, 0.2, 2.0, 0.6, 1.8, 0.0);
+    let measure = |n: usize| {
+        let (_, srv) = scene(&g, n, |x, y| if x * 2 < n && y * 2 < n { grey(0.8) } else { grey(0.1) });
+        let mut ex = make(&g);
+        run(&g, &mut ex, &srv, 192, None, &params(true, true, 1.0 / 60.0, true, false));
+        (ex.base_size(), read(&g, &ex))
+    };
+    let (size, full) = measure(192);
+    for small in [96, 128] {
+        let (s, m) = measure(small);
+        assert_eq!(s, size);
+        assert!((m[1] - full[1]).abs() < 0.02 && (m[2] - full[2]).abs() < 0.02, "{small}: {m:?} vs {full:?}");
     }
 }

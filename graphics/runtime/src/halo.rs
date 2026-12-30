@@ -171,6 +171,7 @@ pub fn scene_ok(d: &Tex2dDesc, target: (u32, u32)) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HaloParams {
     pub radius: f32,
+    /// The size the scene has on the screen: the halo is as large as in a scene of this size.
     pub width: u32,
     pub height: u32,
 }
@@ -348,7 +349,7 @@ impl Halo {
             }
         }
         self.size = size;
-        log!("halo: targets for scene {}x{}: mean {}x{}, levels {:?}", size.0, size.1, self.mean.size.0, self.mean.size.1, self.lv.iter().map(|l| l.size).collect::<Vec<_>>());
+        log!("halo: targets for {}x{} on the screen: mean {}x{}, levels {:?}", size.0, size.1, self.mean.size.0, self.mean.size.1, self.lv.iter().map(|l| l.size).collect::<Vec<_>>());
         true
     }
 
@@ -370,12 +371,12 @@ impl Halo {
         self.lv[0].size
     }
 
-    /// Runs the draws with `scene_srv` (gamma ~2.0 colour, `p.width` x `p.height`) as input. All pipeline state
+    /// Runs the draws with `scene_srv` (gamma ~2.0 colour) as input. All pipeline state
     /// touched is restored. False when something failed before the first draw.
     ///
     /// # Safety
     /// All pointers must be live objects of the device this was created on; `scene_srv` a view of a float16 or
-    /// BGRA 2D texture of size `p.width` x `p.height`.
+    /// BGRA 2D texture.
     pub unsafe fn run(&mut self, dev: Obj, ctx: Obj, scene_srv: Obj, p: &HaloParams) -> bool {
         let _ig = IgnoreScope::new();
         unsafe {
@@ -592,7 +593,8 @@ unsafe fn prepare_inner(ctx: Obj, dev: Obj) -> bool {
                 }
             }
             let h = guard.as_mut().expect("just created");
-            let p = HaloParams { radius: radius(), width: d.width, height: d.height };
+            let (width, height) = crate::d3d::hooks().size_on_screen((d.width, d.height));
+            let p = HaloParams { radius: radius(), width, height };
             let r = h.run(dev, ctx, scene_srv, &p);
             if !r {
                 log_once(&NO_RUN, || "halo: the targets or the constants could not be set up; frame left without halo".to_string());

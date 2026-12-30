@@ -111,7 +111,7 @@ Cada versão na [página de Releases](https://github.com/wilssola/GW2Enhanced/re
 | `GW2Enhanced-Translation-CUDA-<version>.zip` | só a tradução, tradutor em placas NVIDIA (CUDA) |
 | `GW2Enhanced-Translation-DirectML-<version>.zip` | só a tradução, tradutor em qualquer placa DirectX 12 (AMD, Intel, NVIDIA) |
 | `GW2Enhanced-Textures-<version>.zip` | só o runtime das texturas HD (o pacote em si é um download separado, veja abaixo) |
-| `GW2Enhanced-Graphics-<version>.zip` | só os gráficos |
+| `GW2Enhanced-Graphics-<version>.zip` | só os gráficos, com a biblioteca da NVIDIA para DLAA e DLSS |
 | `SHA256SUMS.txt` | o SHA-256 de cada arquivo acima |
 
 Cada versão também tem um atestado de proveniência de build: o GitHub assina qual commit e qual execução de workflow produziu cada
@@ -234,8 +234,9 @@ O recurso Graphics funciona **dentro do próprio renderizador do jogo**. Ele int
 as passadas dele e trabalha entre elas: vê a cena e o próprio depth buffer do motor **antes de a interface ser desenhada**,
 então seus efeitos nunca tocam a interface e usam a profundidade real da cena. Ele torna possível o **HDR de verdade** criando os
 render targets da cena em ponto flutuante de 16 bits em vez de 8 bits, para que fogo, magias e o sol possam ser mais claros que o
-branco até chegar a um monitor HDR. Ele **não precisa de rede neural** nem de API específica de fabricante: apenas shaders Direct3D 11
-comuns, em qualquer placa de vídeo em que o jogo rode. Cada efeito tem seu próprio interruptor, e ele foi projetado para rodar junto com o
+branco até chegar a um monitor HDR. Os efeitos **não precisam de rede neural** nem de API específica de fabricante: apenas shaders Direct3D 11
+comuns, em qualquer placa de vídeo em que o jogo rode. A única exceção é opcional e vem desligada: [DLAA e
+DLSS](graphics/docs/dlaa-dlss.md), para placas NVIDIA RTX. Cada efeito tem seu próprio interruptor, e ele foi projetado para rodar junto com o
 ReShade.
 
 | | GW2 Enhanced Graphics | [ReShade](https://reshade.me) (presets como os de [Elora](https://alteredm1nd.github.io/gw2-reshade-eloras-personal-presets)) | [RenoDX](https://github.com/clshortfuse/renodx) | [GW2Hook](https://04348.github.io/Gw2Hook) | [d912pxy](https://github.com/megai2/d912pxy) | [NVIDIA DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss-5-3d-guided-neural-rendering/) |
@@ -258,7 +259,8 @@ Notas sobre a tabela:
   renderizador DirectX 9 ([ArenaNet, requisitos de sistema](https://guildwars2.com/en/news/guild-wars-2-minimum-system-requirements-update)).
 - O DLSS 5 (anunciado em março de 2026) é um modelo de IA que adiciona detalhes de iluminação e de material no final do pipeline,
   a partir da cor e dos vetores de movimento de um quadro, mais dados do motor; os desenvolvedores do jogo precisam integrá-lo, e ele exige uma
-  placa GeForce RTX série 50. O GW2 não tem upscaling DLSS ou FSR nativo. O GW2 Enhanced não faz upscaling e não usa
+  placa GeForce RTX série 50. O GW2 não tem upscaling DLSS ou FSR nativo. O [DLAA e o DLSS](graphics/docs/dlaa-dlss.md)
+  opcionais do GW2 Enhanced são outra coisa: antisserrilhado e upscaling, em qualquer placa GeForce RTX. Nada mais nos gráficos usa
   IA em tempo de execução.
 - Desempenho: as passadas extras são pequenas (a maioria dos efeitos é estimada bem abaixo de um milissegundo em 3440x1440 numa
   GPU intermediária; o profiling dentro do jogo ainda está por fazer), e um efeito desligado (intensidade 0) não adiciona nenhuma passada.
@@ -282,8 +284,8 @@ DirectML, baixados pelos scripts em `translated/scripts`. O modelo de tradução
 
 `.\scripts\package.ps1 [-Version 1.2.0] [-Package Graphics,...]` gera os zips de versão da tabela acima em
 `dist\`. Ele não precisa de Git LFS nem de nada instalado à mão além do Rust, do Visual Studio com C++ e, para os
-pacotes CUDA e DirectML, do [uv](https://docs.astral.sh/uv/): os runtimes, o cuBLAS e o modelo pequeno são
-baixados (com versão fixa e SHA-256 verificado) e o modelo grande é convertido a partir do Hugging Face. A CI
+pacotes CUDA e DirectML, do [uv](https://docs.astral.sh/uv/): os runtimes, o cuBLAS, a biblioteca
+DLSS da NVIDIA e o modelo pequeno são baixados (com versão fixa e SHA-256 verificado) e o modelo grande é convertido a partir do Hugging Face. A CI
 ([`ci.yml`](.github/workflows/ci.yml)) compila e testa cada push e pull request; enviar uma tag `v<version>`
 (ou executar o [`release.yml`](.github/workflows/release.yml) à mão) publica uma versão.
 

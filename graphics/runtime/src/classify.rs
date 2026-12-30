@@ -2,6 +2,22 @@
 
 use crate::passes::{Pass, Target, FMT_B8G8R8A8_UNORM, FMT_R16G16B16A16_FLOAT, FMT_R32_FLOAT};
 
+/// The sizes a frame is recognised by. They differ while DLSS has the engine draw the scene smaller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sizes {
+    /// Of everything up to the copy before the UI.
+    pub scene: (u32, u32),
+    /// Of the UI and the back buffer.
+    pub screen: (u32, u32),
+}
+
+impl From<(u32, u32)> for Sizes {
+    /// The scene has the size of the screen.
+    fn from(screen: (u32, u32)) -> Self {
+        Sizes { scene: screen, screen }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SceneMap {
     pub opaque: usize,
@@ -48,14 +64,14 @@ fn rt0_is(p: &Pass, fmt: u32, size: (u32, u32)) -> bool {
     p.rt.first().is_some_and(|t| t.fmt == fmt && is_size(t, size))
 }
 
-fn full_depth(p: &Pass, screen: (u32, u32)) -> bool {
-    p.depth.as_ref().is_some_and(|d| is_size(d, screen))
+fn full_depth(p: &Pass, size: (u32, u32)) -> bool {
+    p.depth.as_ref().is_some_and(|d| is_size(d, size))
 }
 
 /// A pass shaped like the opaque pass: full-size scene colour, full-size depth, something drawn. The effects pass and the UI
 /// pass have the same shape; the opaque pass is the one the linear depth pass follows (`opaque_and_depth`).
-fn opaque_shape(p: &Pass, screen: (u32, u32)) -> bool {
-    rt0_scene(p, screen) && full_depth(p, screen) && p.draws >= 1
+fn opaque_shape(p: &Pass, scene: (u32, u32)) -> bool {
+    rt0_scene(p, scene) && full_depth(p, scene) && p.draws >= 1
 }
 
 /// The opaque pass and the linear depth pass: the first full-size `R32_FLOAT` pass that follows an opaque-shaped pass, and the
@@ -63,18 +79,31 @@ fn opaque_shape(p: &Pass, screen: (u32, u32)) -> bool {
 /// Structural only, no draw count: a camera looking at the sky draws only a handful of objects in the opaque pass (the
 /// character, the sky, a mast), and a minimum count (it was 20) then took the effects or the UI pass for the opaque one, found
 /// no linear depth after it and turned every effect off in those frames (the fur vanished at some camera angles).
-fn opaque_and_depth(frame: &[Pass], screen: (u32, u32)) -> (Option<usize>, Option<usize>) {
+fn opaque_and_depth(frame: &[Pass], scene: (u32, u32)) -> (Option<usize>, Option<usize>) {
     let mut opaque = None;
     for (i, p) in frame.iter().enumerate() {
-        if opaque.is_some() && rt0_is(p, FMT_R32_FLOAT, screen) {
+        if opaque.is_some() && rt0_is(p, FMT_R32_FLOAT, scene) {
             return (opaque, Some(i));
         }
-        if opaque_shape(p, screen) {
+        if opaque_shape(p, scene) {
             opaque = Some(i);
         }
     }
     (opaque, None)
 }
+
+/// Size of the frame's 3D scene, whatever it is: of the opaque pass that the linear depth pass follows right away, with the aspect of
+/// `screen` (each side is cut to a whole number). None: the frame has no such scene.
+pub fn scene_size(frame: &[Pass], screen: (u32, u32)) -> Option<(u32, u32)> {
+    let (sw, sh) = (screen.0 as u64, screen.1 as u64);
+    frame.windows(2).find_map(|w| {
+        let t = w[1].rt.first().filter(|_| w[1].depth.is_none())?;
+        let size = (t.w, t.h);
+        let aspect = (t.w as u64 * sh).abs_diff(t.h as u64 * sw) <= sw + sh;
+        (aspect && t.w > 0 && t.h > 0 && rt0_is(&w[1], FMT_R32_FLOAT, size) && opaque_shape(&w[0], size)).then_some(size)
+    })
+}
+
 /// Minimum draws of the UI pass. The final `afdc14cb` pass has the same targets with exactly one
 /// draw, so a frame whose UI is hidden does not match.
 const MIN_UI_DRAWS: u32 = 2;
@@ -93,15 +122,20 @@ pub struct Stages {
 
 /// Full-size scene colour, no depth, one draw: the shape of the combine pass and of the copy that
 /// follows the SMAA pass right before the UI.
-pub fn is_copy_shape(p: &Pass, screen: (u32, u32)) -> bool {
-    rt0_scene(p, screen) && p.depth.is_none() && p.draws == 1
+pub fn is_copy_shape(p: &Pass, scene: (u32, u32)) -> bool {
+    rt0_scene(p, scene) && p.depth.is_none() && p.draws == 1
+}
+
+/// The combine pass and the copy in one: without the game's own antialiasing nothing comes between them, and their targets look the same.
+pub fn is_combine_with_copy(p: &Pass, scene: (u32, u32)) -> bool {
+    rt0_scene(p, scene) && p.depth.is_none() && p.draws >= 2
 }
 
 /// Finds the stages through `combine` in `frame` (which may be a prefix of a frame).
-pub fn stages_through_combine(frame: &[Pass], screen: (u32, u32)) -> Result<Stages, ClassifyError> {
+pub fn stages_through_combine(frame: &[Pass], scene: (u32, u32)) -> Result<Stages, ClassifyError> {
     let find = |from: usize, f: &dyn Fn(&Pass) -> bool| (from..frame.len()).find(|&i| f(&frame[i]));
 
-    let (opaque, depth_linear) = opaque_and_depth(frame, screen);
+    let (opaque, depth_linear) = opaque_and_depth(frame, scene);
     let Some(opaque) = opaque else {
         return err("no opaque pass");
     };
@@ -119,11 +153,11 @@ pub fn stages_through_combine(frame: &[Pass], screen: (u32, u32)) -> Result<Stag
     let Some(luminance) = find(0, &|p| rt0_is(p, FMT_R16G16B16A16_FLOAT, (1, 1))) else {
         return err("no luminance pass");
     };
-    let no_depth_full = |p: &Pass| rt0_scene(p, screen) && p.depth.is_none();
+    let no_depth_full = |p: &Pass| rt0_scene(p, scene) && p.depth.is_none();
     let Some(light_adjust) = find(luminance + 1, &no_depth_full) else {
         return err("no light adjust pass");
     };
-    let quarter = (screen.0 / 4, screen.1 / 4);
+    let quarter = (scene.0 / 4, scene.1 / 4);
     let bloom: Vec<usize> = (luminance + 1..frame.len())
         .filter(|&i| frame[i].rt.first().is_some_and(|t| is_size(t, quarter)))
         .collect();
@@ -131,16 +165,20 @@ pub fn stages_through_combine(frame: &[Pass], screen: (u32, u32)) -> Result<Stag
         return err("no bloom passes");
     };
     // Reading: combine is searched after the last bloom pass (end of the bloom chain).
-    let Some(combine) = find(last_bloom + 1, &|p| is_copy_shape(p, screen)) else {
+    let combine = find(last_bloom + 1, &|p| is_copy_shape(p, scene)).or_else(|| find(last_bloom + 1, &|p| is_combine_with_copy(p, scene)));
+    let Some(combine) = combine else {
         return err("no combine pass");
     };
     Ok(Stages { opaque, depth_linear, effects, luminance, light_adjust, bloom, combine })
 }
 
-/// The first copy-shaped pass after `combine` (pass #17 of the reference frame): the UI pass starts
-/// right after it.
-pub fn copy_pass_after(frame: &[Pass], combine: usize, screen: (u32, u32)) -> Option<usize> {
-    (combine + 1..frame.len()).find(|&i| is_copy_shape(&frame[i], screen))
+/// The first copy-shaped pass after `combine` (pass #17 of the reference frame), or `combine` itself when it has the copy in it: the
+/// UI pass starts right after it.
+pub fn copy_pass_after(frame: &[Pass], combine: usize, scene: (u32, u32)) -> Option<usize> {
+    if frame.get(combine).is_some_and(|p| is_combine_with_copy(p, scene)) {
+        return Some(combine);
+    }
+    (combine + 1..frame.len()).find(|&i| is_copy_shape(&frame[i], scene))
 }
 
 /// Where a pass that starts now sits relative to the scene stages the AO needs (see `docs/m2-ao.md`).
@@ -158,15 +196,15 @@ pub enum AoStage {
 /// Classifies the pass `cur` (just bound, not drawn yet) given the passes completed before it. Same
 /// structural rules as `stages_through_combine` (opaque, then linear depth, then effects), evaluated on
 /// a prefix of the frame; never uses pass indices.
-pub fn ao_stage(frame_so_far: &[Pass], cur: &Pass, screen: (u32, u32)) -> AoStage {
+pub fn ao_stage(frame_so_far: &[Pass], cur: &Pass, scene: (u32, u32)) -> AoStage {
     let cur_rt0 = cur.rt.first();
-    let cand_depth = cur_rt0.is_some_and(|t| t.fmt == FMT_R32_FLOAT && is_size(t, screen));
-    let cand_effects = cur_rt0.is_some_and(|t| is_scene_colour(t.fmt) && is_size(t, screen)) && full_depth(cur, screen);
+    let cand_depth = cur_rt0.is_some_and(|t| t.fmt == FMT_R32_FLOAT && is_size(t, scene));
+    let cand_effects = cur_rt0.is_some_and(|t| is_scene_colour(t.fmt) && is_size(t, scene)) && full_depth(cur, scene);
     if !cand_depth && !cand_effects {
         return AoStage::None;
     }
     let find = |from: usize, f: &dyn Fn(&Pass) -> bool| (from..frame_so_far.len()).find(|&i| f(&frame_so_far[i]));
-    let (opaque, depth_linear) = opaque_and_depth(frame_so_far, screen);
+    let (opaque, depth_linear) = opaque_and_depth(frame_so_far, scene);
     let Some(opaque) = opaque else {
         return AoStage::None;
     };
@@ -182,12 +220,13 @@ pub fn ao_stage(frame_so_far: &[Pass], cur: &Pass, screen: (u32, u32)) -> AoStag
     }
 }
 
-pub fn classify(frame: &[Pass], screen: (u32, u32)) -> Result<SceneMap, ClassifyError> {
-    let s = stages_through_combine(frame, screen)?;
+pub fn classify(frame: &[Pass], sizes: impl Into<Sizes>) -> Result<SceneMap, ClassifyError> {
+    let Sizes { scene, screen } = sizes.into();
+    let s = stages_through_combine(frame, scene)?;
     // The UI pass is structural: the pass right after the copy that follows combine, full-size scene
     // colour with full-size depth. With the UI hidden nothing like that follows, and the frame does
     // not classify (the gate turns off).
-    let ui = copy_pass_after(frame, s.combine, screen)
+    let ui = copy_pass_after(frame, s.combine, scene)
         .map(|c| c + 1)
         .filter(|&i| frame.get(i).is_some_and(|p| rt0_scene(p, screen) && full_depth(p, screen) && p.draws >= MIN_UI_DRAWS));
     let Some(ui) = ui else {
@@ -327,6 +366,42 @@ mod tests {
         let mut f = parse_frame_log(FIXTURE);
         f.truncate(18);
         assert!(classify(&f, SCREEN).is_err());
+    }
+
+    #[test]
+    fn a_frame_without_the_game_s_antialiasing_classifies() {
+        const SCREEN: (u32, u32) = (2560, 1440);
+        let f = parse_frame_log(crate::frame_fixture::FRAME_WITHOUT_ANTIALIASING);
+        let want = SceneMap { opaque: 4, depth_linear: 5, effects: 13, luminance: 16, light_adjust: 17, bloom: vec![18], combine: 19, ui: 20 };
+        assert_eq!(classify(&f, SCREEN).unwrap(), want);
+        let float: Vec<Pass> = f.iter().cloned().map(|p| to_float(p, SCREEN)).collect();
+        assert_eq!(classify(&float, SCREEN).unwrap(), want);
+        // With the interface hidden it is no more a match than a frame with antialiasing.
+        let mut hidden = f;
+        hidden.drain(20..22);
+        assert_eq!(classify(&hidden, SCREEN).unwrap_err().to_string(), "no ui pass");
+    }
+
+    #[test]
+    fn a_scene_smaller_than_the_screen_classifies_by_its_own_size() {
+        // As with DLSS: everything before the UI (#20) is smaller, and the UI's first draw enlarges it.
+        const SCREEN: (u32, u32) = (2560, 1440);
+        let sizes = Sizes { scene: (1706, 960), screen: SCREEN };
+        let small = |t: Target| match (t.w, t.h) {
+            SCREEN => Target { w: 1706, h: 960, ..t },
+            (640, 360) => Target { w: 426, h: 240, ..t },
+            _ => t,
+        };
+        let mut f = parse_frame_log(crate::frame_fixture::FRAME_WITHOUT_ANTIALIASING);
+        let want = classify(&f, SCREEN).unwrap();
+        for p in &mut f[..20] {
+            p.rt.iter_mut().for_each(|t| *t = small(*t));
+            p.depth = p.depth.map(small);
+        }
+        assert_eq!(classify(&f, sizes).unwrap(), want);
+        assert!(classify(&f, SCREEN).is_err());
+        let stages: Vec<usize> = (0..f.len()).filter(|&i| ao_stage(&f[..i], &f[i], sizes.scene) != AoStage::None).collect();
+        assert_eq!(stages, vec![want.depth_linear, want.effects]);
     }
 
     #[test]

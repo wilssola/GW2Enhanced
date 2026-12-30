@@ -95,6 +95,8 @@ UI is not yet drawn, and the final pass (afdc14cb) runs later: the three conditi
 highlight against a 40x one is no edge, and mixing a highlight with a dark pixel leaves no bright rim. Negative and NaN texels are
 treated as 0, huge ones are capped at 60000.
 
+**With DLAA or DLSS** ([dlaa-dlss.md](dlaa-dlss.md)) the SMAA passes rest, and the status line says so; the sharpen stays.
+
 **Settings combinations.** `smaa=1`: passes 1-3 (+4 if sharpen); `smaa=0` and sharpen: only pass 4 on the engine's picture;
 both off: nothing runs, nothing is rebound (bit-identical to the engine).
 

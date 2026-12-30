@@ -32,7 +32,7 @@ use crate::ctxid::{self, VerdictTable};
 use crate::diag::{self, Budget, Counted, MethodSnap, MethodStats};
 use crate::intercept::{self, ALL, HookHow, Method, NMETH, NSLOT, Reentry, SlotPlan};
 use crate::ao;
-use crate::classify::AoStage;
+use crate::classify::{AoStage, Sizes};
 use crate::log;
 use crate::passes::Target;
 use crate::output;
@@ -182,6 +182,22 @@ impl Hooks {
         ((s >> 32) as u32, s as u32)
     }
 
+    /// Size the engine draws the 3D scene in: the screen's, but with DLSS a smaller one.
+    pub fn scene(&self) -> (u32, u32) {
+        crate::antialias::scene_size(self.screen())
+    }
+
+    pub fn sizes(&self) -> Sizes {
+        Sizes { scene: self.scene(), screen: self.screen() }
+    }
+
+    /// Size on the screen of a picture of the scene: the effects that spread light by a number of pixels work in this size, so
+    /// that they reach equally far whatever size the scene is drawn in.
+    pub fn size_on_screen(&self, picture: (u32, u32)) -> (u32, u32) {
+        let Sizes { scene, screen } = self.sizes();
+        if picture == scene { screen } else { picture }
+    }
+
     pub fn set_screen(&self, w: u32, h: u32) {
         if w == 0 || h == 0 {
             return;
@@ -250,6 +266,7 @@ fn hook_addr(m: Method, slot: usize) -> usize {
         Method::ResizeBuffers => a!(h_resize_buffers),
         Method::CreateVertexShader => a!(h_create_vertex_shader),
         Method::PsSetSamplers => a!(h_ps_set_samplers),
+        Method::RsSetViewports => a!(h_rs_set_viewports),
     }
 }
 
@@ -461,7 +478,13 @@ pub(crate) fn ps_set_samplers_hooked() -> bool {
     hooked(Method::PsSetSamplers)
 }
 
-const CONTEXT_METHODS: [Method; 12] = [
+/// Every call DLAA and DLSS have to see is hooked (without RSSetViewports, say, the movement of the picture would be lost in a pass).
+pub(crate) fn antialias_hooked() -> bool {
+    use Method::*;
+    [OmSet, OmSetUav, RsSetViewports, Draw, DrawIndexed, DrawInstanced, DrawIndexedInstanced, CopyResource, CopySubresource, CreateVertexShader].into_iter().all(hooked)
+}
+
+const CONTEXT_METHODS: [Method; 13] = [
     Method::OmSet,
     Method::OmSetUav,
     Method::Dispatch,
@@ -474,6 +497,7 @@ const CONTEXT_METHODS: [Method; 12] = [
     Method::ResolveSubresource,
     Method::PsSetShader,
     Method::PsSetSamplers,
+    Method::RsSetViewports,
 ];
 
 /// Hooks the context methods for the class of `ctx`.
@@ -715,7 +739,7 @@ unsafe fn record_om(ctx: Obj, num: u32, rtvs: *const Obj, dsv: Obj) -> Option<Pa
         }
     }
     let depth = if dsv.is_null() { None } else { Some(unsafe { view_target(dsv, true) }) };
-    recorder::om_set_render_targets(ctx as usize, &rt[..n], depth, HOOKS.screen())
+    recorder::om_set_render_targets(ctx as usize, &rt[..n], depth, HOOKS.scene())
 }
 
 fn maybe_ao(this: Obj, start: Option<PassStart>, num: u32, rtvs: *const Obj) {
@@ -728,12 +752,12 @@ fn maybe_ao(this: Obj, start: Option<PassStart>, num: u32, rtvs: *const Obj) {
         if rtv.is_null() {
             return;
         }
-        let screen = HOOKS.screen();
+        let scene = HOOKS.scene();
         match start.ao {
-            AoStage::DepthLinear => ao::note_depth(rtv, screen),
+            AoStage::DepthLinear => ao::note_depth(rtv, scene),
             AoStage::Effects => {
                 if ao::wants() {
-                    ao::apply(this, rtv, screen);
+                    ao::apply(this, rtv, scene);
                 }
             }
             AoStage::None => {}
@@ -773,6 +797,7 @@ unsafe extern "system" fn h_om_set<const S: usize>(this: Obj, num: u32, rtvs: *c
     let start = record(this, Method::OmSet, || unsafe { record_om(this, num, rtvs, dsv) }).flatten();
     maybe_ao(this, start, num, rtvs);
     maybe_resolve(this, start, num, rtvs);
+    unsafe { crate::antialias::on_targets(this, num, rtvs, dsv) };
     clamp_note_targets(this, num, rtvs);
     unsafe { f(this, num, rtvs, dsv) }
 }
@@ -785,6 +810,7 @@ unsafe extern "system" fn h_om_set_uav<const S: usize>(this: Obj, num: u32, rtvs
         let start = record(this, Method::OmSetUav, || unsafe { record_om(this, num, rtvs, dsv) }).flatten();
         maybe_ao(this, start, num, rtvs);
         maybe_resolve(this, start, num, rtvs);
+        unsafe { crate::antialias::on_targets(this, num, rtvs, dsv) };
         clamp_note_targets(this, num, rtvs);
     } else {
         note_call(Method::OmSetUav, this);
@@ -848,6 +874,7 @@ fn final_probe(this: Obj) {
 unsafe extern "system" fn h_draw<const S: usize>(this: Obj, count: u32, start: u32) {
     let f: unsafe extern "system" fn(Obj, u32, u32) = unsafe { std::mem::transmute(orig(Method::Draw, S)) };
     let Some(_g) = Reentry::enter() else { return unsafe { f(this, count, start) } };
+    crate::antialias::on_draw(this, None);
     crate::datapath::on_draw(this);
     let _aa = crate::aa::draw_guard(this);
     let _look = crate::look::draw_guard(this);
@@ -858,12 +885,14 @@ unsafe extern "system" fn h_draw<const S: usize>(this: Obj, count: u32, start: u
         recorder::draw(this as usize);
         crate::drawdiag::on_draw(this, crate::drawdiag::DrawArgs::draw(count));
     });
-    unsafe { f(this, count, start) }
+    unsafe { f(this, count, start) };
+    crate::antialias::after_draw(this);
 }
 
 unsafe extern "system" fn h_draw_indexed<const S: usize>(this: Obj, count: u32, start: u32, base: i32) {
     let f: unsafe extern "system" fn(Obj, u32, u32, i32) = unsafe { std::mem::transmute(orig(Method::DrawIndexed, S)) };
     let Some(_g) = Reentry::enter() else { return unsafe { f(this, count, start, base) } };
+    crate::antialias::on_draw(this, Some((count, start, base)));
     crate::datapath::on_draw(this);
     let _aa = crate::aa::draw_guard(this);
     let _look = crate::look::draw_guard(this);
@@ -874,12 +903,14 @@ unsafe extern "system" fn h_draw_indexed<const S: usize>(this: Obj, count: u32, 
         recorder::draw(this as usize);
         crate::drawdiag::on_draw(this, crate::drawdiag::DrawArgs::indexed(count));
     });
-    unsafe { f(this, count, start, base) }
+    unsafe { f(this, count, start, base) };
+    crate::antialias::after_draw(this);
 }
 
 unsafe extern "system" fn h_draw_instanced<const S: usize>(this: Obj, vc: u32, ic: u32, sv: u32, si: u32) {
     let f: unsafe extern "system" fn(Obj, u32, u32, u32, u32) = unsafe { std::mem::transmute(orig(Method::DrawInstanced, S)) };
     let Some(_g) = Reentry::enter() else { return unsafe { f(this, vc, ic, sv, si) } };
+    crate::antialias::on_draw(this, None);
     crate::datapath::on_draw(this);
     let _aa = crate::aa::draw_guard(this);
     let _look = crate::look::draw_guard(this);
@@ -890,12 +921,14 @@ unsafe extern "system" fn h_draw_instanced<const S: usize>(this: Obj, vc: u32, i
         recorder::draw(this as usize);
         crate::drawdiag::on_draw(this, crate::drawdiag::DrawArgs::instanced(vc, ic));
     });
-    unsafe { f(this, vc, ic, sv, si) }
+    unsafe { f(this, vc, ic, sv, si) };
+    crate::antialias::after_draw(this);
 }
 
 unsafe extern "system" fn h_draw_indexed_instanced<const S: usize>(this: Obj, ic: u32, inst: u32, si: u32, bv: i32, sinst: u32) {
     let f: unsafe extern "system" fn(Obj, u32, u32, u32, i32, u32) = unsafe { std::mem::transmute(orig(Method::DrawIndexedInstanced, S)) };
     let Some(_g) = Reentry::enter() else { return unsafe { f(this, ic, inst, si, bv, sinst) } };
+    crate::antialias::on_draw(this, None);
     crate::datapath::on_draw(this);
     let _aa = crate::aa::draw_guard(this);
     let _look = crate::look::draw_guard(this);
@@ -905,7 +938,8 @@ unsafe extern "system" fn h_draw_indexed_instanced<const S: usize>(this: Obj, ic
         recorder::draw(this as usize);
         crate::drawdiag::on_draw(this, crate::drawdiag::DrawArgs::indexed_instanced(ic, inst));
     });
-    unsafe { f(this, ic, inst, si, bv, sinst) }
+    unsafe { f(this, ic, inst, si, bv, sinst) };
+    crate::antialias::after_draw(this);
 }
 
 // ---- float scene upgrade: device hooks -------------------------------------------------------
@@ -929,8 +963,8 @@ unsafe fn upgraded_desc(desc: *const Tex2dDesc, initial: *const c_void) -> Optio
     }
     let d = unsafe { &*desc };
     let t = TexDesc { w: d.width, h: d.height, fmt: d.format, bind_flags: d.bind, mips: d.mips, samples: d.samples, usage: d.usage, cpu_access: d.cpu, misc_flags: d.misc, quality: d.quality, array: d.array };
-    let screen = HOOKS.screen();
-    let fmt = upgrade::target_format(&t, screen).or_else(|| output::game_client_size().and_then(|c| upgrade::target_format(&t, c)));
+    let Sizes { scene, screen } = HOOKS.sizes();
+    let fmt = upgrade::target_format(&t, screen).or_else(|| upgrade::target_format(&t, scene)).or_else(|| output::game_client_size().and_then(|c| upgrade::target_format(&t, c)));
     // Diagnostic: why do large 8-bit render targets not qualify? (first few distinct only)
     if fmt.is_none() && t.fmt == upgrade::FMT_BGRA && t.bind_flags & upgrade::BIND_RENDER_TARGET != 0 && t.w >= 512 {
         static SEEN: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
@@ -1184,6 +1218,7 @@ unsafe extern "system" fn h_create_pixel_shader<const S: usize>(this: Obj, code:
             // Any device: the registry is keyed by the shader pointer, which is unique across devices.
             diag::PS_RECORDED.fetch_add(1, Relaxed);
             shaders::registry().record(sh as usize, bytes);
+            crate::gameoptions::note_pixel_shader(sh as usize, hash);
             create_twin(f, this, sh, bytes);
             let n = PS_LOGGED.fetch_add(1, Relaxed);
             if n < 8 {
@@ -1216,6 +1251,7 @@ unsafe extern "system" fn h_create_vertex_shader<const S: usize>(this: Obj, code
             }
             let bytes = std::slice::from_raw_parts(code, len);
             shaders::vs_registry().record(sh as usize, bytes);
+            crate::antialias::note_vertex_shader(sh, bytes);
             crate::furmask::note_vs(sh as usize, bytes); // output signature, for the fur mask's uv
         });
     }
@@ -1244,7 +1280,8 @@ unsafe fn create_substitute(dev: Obj, hlsl: &str, entry: &str) -> Result<usize, 
 /// No lock is held across D3D calls.
 unsafe fn substitute_for(ctx: Obj, ps: Obj) -> Option<usize> {
     let hash = shaders::registry().hash_of(ps as usize)?;
-    if !output::substitute_allowed(hash, shaders::substitution_enabled(), output::mode()) {
+    let own_rule = hash == crate::bloomblur::BLUR_HASH && crate::bloomblur::active();
+    if !own_rule && !output::substitute_allowed(hash, shaders::substitution_enabled(), output::mode()) {
         return None;
     }
     unsafe {
@@ -1272,15 +1309,16 @@ unsafe extern "system" fn h_ps_set_shader<const S: usize>(this: Obj, ps: Obj, in
     note_call(Method::PsSetShader, this);
     if !ignoring() && recorder::game_context() == this as usize {
         crate::clampemu::note_ps_set();
+        crate::gameoptions::on_ps_set(ps as usize);
     }
     crate::furmask::on_ps_set(this, ps);
     if crate::resolve::debug_level() == 2 && !ignoring() {
         FINAL_BOUND.store(shaders::registry().hash_of(ps as usize) == Some(output::FINAL_HASH), Relaxed);
     }
-    // With the gate closed only the scRGB final-pass substitute may still run (see output.rs).
+    // With the gate closed only the scRGB final-pass substitute (see output.rs) and the bloom blur (bloomblur.rs) may still run.
     crate::aa::on_ps_set(this, ps);
     crate::look::on_ps_set(this, ps);
-    if !(shaders::substitution_enabled() || output::final_active()) || ps.is_null() || ignoring() || !is_immediate(this) {
+    if !(shaders::substitution_enabled() || output::final_active() || crate::bloomblur::active()) || ps.is_null() || ignoring() || !is_immediate(this) {
         // Another shader (or none) replaces the substituted one: its extra inputs are not needed any more.
         if crate::datapath::kind() != crate::datapath::KIND_NONE && !ignoring() && recorder::game_context() == this as usize {
             crate::datapath::set_kind(crate::datapath::KIND_NONE);
@@ -1318,6 +1356,19 @@ unsafe extern "system" fn h_ps_set_samplers<const S: usize>(this: Obj, start: u3
     unsafe { f(this, start, num, smp) }
 }
 
+/// The sub-pixel movement of the scene passes for DLAA and DLSS (`antialias.rs`); any other pass keeps the engine's viewports.
+unsafe extern "system" fn h_rs_set_viewports<const S: usize>(this: Obj, num: u32, vps: *const crate::antialias::Viewport) {
+    let f: unsafe extern "system" fn(Obj, u32, *const crate::antialias::Viewport) = unsafe { std::mem::transmute(orig(Method::RsSetViewports, S)) };
+    let Some(_g) = Reentry::enter() else { return unsafe { f(this, num, vps) } };
+    note_call(Method::RsSetViewports, this);
+    if num != 0 && num as usize <= MAX_VIEWPORTS && !vps.is_null() {
+        if let Some(v) = crate::antialias::on_viewports(this, unsafe { std::slice::from_raw_parts(vps, num as usize) }) {
+            return unsafe { f(this, num, v.as_ptr()) };
+        }
+    }
+    unsafe { f(this, num, vps) }
+}
+
 // ---- copy format diagnostics (log only) ------------------------------------------------------
 
 static SEEN_MISMATCH: Mutex<Vec<(&'static str, u32, u32)>> = Mutex::new(Vec::new());
@@ -1347,6 +1398,7 @@ unsafe extern "system" fn h_copy_resource<const S: usize>(this: Obj, dst: Obj, s
     let f: unsafe extern "system" fn(Obj, Obj, Obj) = unsafe { std::mem::transmute(orig(Method::CopyResource, S)) };
     let Some(_g) = Reentry::enter() else { return unsafe { f(this, dst, src) } };
     check_copy(this, Method::CopyResource, dst, src);
+    crate::antialias::before_copy(this, src);
     unsafe { f(this, dst, src) }
 }
 
@@ -1355,6 +1407,7 @@ unsafe extern "system" fn h_copy_subresource<const S: usize>(this: Obj, dst: Obj
     let f: F = unsafe { std::mem::transmute(orig(Method::CopySubresource, S)) };
     let Some(_g) = Reentry::enter() else { return unsafe { f(this, dst, dsub, x, y, z, src, ssub, bx) } };
     check_copy(this, Method::CopySubresource, dst, src);
+    crate::antialias::before_copy(this, src);
     unsafe { f(this, dst, dsub, x, y, z, src, ssub, bx) }
 }
 

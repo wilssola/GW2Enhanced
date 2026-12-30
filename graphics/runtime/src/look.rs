@@ -563,7 +563,10 @@ pub fn draw_guard(ctx: Obj) -> LookGuard {
     }
     let restore = std::panic::catch_unwind(|| unsafe { apply(ctx) }).ok().flatten().map(|srv| (ctx, srv));
     // Photo mode (`photo_hide_ui`): the picture now bound as t0 is the 3D scene with every mod effect and no UI; copy it once when armed.
-    crate::photo::grab_scene(ctx);
+    // Not while DLAA or DLSS makes its picture later: that one is on the screen, and is handed over then.
+    if !crate::antialias::waits_for_picture() {
+        crate::photo::grab_scene(ctx);
+    }
     LookGuard { restore }
 }
 

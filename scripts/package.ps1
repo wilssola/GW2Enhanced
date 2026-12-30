@@ -30,6 +30,7 @@
 #   GW2Translated\translator\gpu\                       CUDA                   cuBLAS (scripts\fetch-cublas.ps1)
 #   GW2Translated\translator\directml\                  DirectML               ONNX Runtime + DirectML (scripts\fetch-directml.ps1)
 #   GW2Graphics\luts\*.cube                             Graphics               the example colour-grading LUTs
+#   GW2Graphics\nvngx_dlss.dll, DLSS-LICENSE.txt       Graphics               DLAA and DLSS (graphics\scripts\fetch-dlss.ps1)
 # Never in a zip: config.ini, logs, collected or locally translated strings (checked before zipping).
 #
 # Everything the translator needs is downloaded (pinned and sha256-checked) by the scripts in translated\scripts, so
@@ -113,6 +114,10 @@ if ($needTranslator) {
         $bigModels[$lang] = $dir
     }
 }
+
+# ---- NVIDIA's library for DLAA and DLSS ---------------------------------------------------------------------------
+$needGraphics = @($Package | Where-Object { $spec[$_].Graphics }).Count -gt 0
+if ($needGraphics) { & "$root\graphics\scripts\fetch-dlss.ps1" }
 
 # ---- build ------------------------------------------------------------------------------------------------------------
 $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
@@ -212,6 +217,7 @@ foreach ($p in $Package) {
     if ($spec[$p].Graphics) {
         New-Item -ItemType Directory -Force "$stage\GW2Graphics\luts" | Out-Null
         Copy-Item "$root\graphics\presets\luts\*.cube" "$stage\GW2Graphics\luts"
+        Copy-Item "$root\graphics\vendor\dlss\nvngx_dlss.dll", "$root\graphics\vendor\dlss\DLSS-LICENSE.txt" "$stage\GW2Graphics"
     }
     Assert-NoUserData $stage
     $zip = "$stage.zip"

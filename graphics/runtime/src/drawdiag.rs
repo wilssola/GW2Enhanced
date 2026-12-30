@@ -24,7 +24,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
-use crate::classify::classify;
+use crate::classify::{classify, Sizes};
 use crate::d3d::{self, Obj, release, vfn, vt};
 use crate::passes::{Pass, Target, format_name};
 use crate::shaders::{self, Registry};
@@ -380,9 +380,10 @@ pub fn is_quad_like(g: &Group) -> bool {
     g.max_indices <= QUAD_MAX_INDICES && g.max_vertices <= QUAD_MAX_VERTICES
 }
 
-/// The passes the effects log covers: RT0 is full screen size (with or without depth), the opaque pass excluded.
-pub fn fx_passes(frame: &[Pass], screen: (u32, u32), opaque: Option<usize>) -> Vec<usize> {
-    frame.iter().enumerate().filter(|(i, p)| Some(*i) != opaque && p.rt.first().is_some_and(|t| is_screen(t, screen))).map(|(i, _)| i).collect()
+/// The passes the effects log covers: RT0 has the size of the scene or the screen (with or without depth), the opaque pass excluded.
+pub fn fx_passes(frame: &[Pass], sizes: impl Into<Sizes>, opaque: Option<usize>) -> Vec<usize> {
+    let sizes = sizes.into();
+    frame.iter().enumerate().filter(|(i, p)| Some(*i) != opaque && p.rt.first().is_some_and(|t| is_full(t, sizes))).map(|(i, _)| i).collect()
 }
 
 /// Groups per (pass, blend state) by the usual key; ordered by pass, then biggest group first.
@@ -453,8 +454,9 @@ pub fn format_fx_log(h: &FxHeader, frame: &[Pass], groups: &[FxGroup]) -> String
 
 /// Builds the effects log from the captured records; Ok((text, summary)) or the reason nothing can be written.
 #[allow(clippy::too_many_arguments)]
-pub fn build_fx_log(unix: u64, frame_no: u64, ctx: usize, frame: &[Pass], screen: (u32, u32), records: Vec<FxRecord>, dropped: u64, opaque: Option<(usize, String)>) -> Result<(String, String), String> {
-    let passes = fx_passes(frame, screen, opaque.as_ref().map(|o| o.0));
+pub fn build_fx_log(unix: u64, frame_no: u64, ctx: usize, frame: &[Pass], sizes: impl Into<Sizes>, records: Vec<FxRecord>, dropped: u64, opaque: Option<(usize, String)>) -> Result<(String, String), String> {
+    let sizes = sizes.into();
+    let passes = fx_passes(frame, sizes, opaque.as_ref().map(|o| o.0));
     let mine: Vec<FxRecord> = records.into_iter().filter(|r| r.rec.ctx == ctx && passes.contains(&r.rec.pass)).collect();
     if mine.is_empty() {
         return Err("no effects draws captured (no other full-size pass drew on the game's context)".to_string());
@@ -466,7 +468,7 @@ pub fn build_fx_log(unix: u64, frame_no: u64, ctx: usize, frame: &[Pass], screen
     };
     let covered: Vec<usize> = passes.iter().copied().filter(|p| groups.iter().any(|g| g.pass == *p) || frame.get(*p).is_some_and(|x| x.draws > 0)).collect();
     let summary = format!("{} draws in {} passes, {} groups", mine.len(), covered.len(), groups.len());
-    let header = FxHeader { unix, frame: frame_no, ctx, screen, opaque: opaque_pass, how, dropped, passes: covered };
+    let header = FxHeader { unix, frame: frame_no, ctx, screen: sizes.screen, opaque: opaque_pass, how, dropped, passes: covered };
     Ok((format_fx_log(&header, frame, &groups), summary))
 }
 
@@ -539,19 +541,19 @@ pub fn on_draw(ctx: Obj, args: DrawArgs) {
     }
 }
 
-fn is_screen(t: &Target, screen: (u32, u32)) -> bool {
-    t.w == screen.0 && t.h == screen.1
+fn is_full(t: &Target, sizes: Sizes) -> bool {
+    [sizes.scene, sizes.screen].contains(&(t.w, t.h))
 }
 
 fn capture(ctx: Obj, args: DrawArgs) {
     // Only passes with a full-size colour target are read (opaque pass shape: colour AND depth; the effects passes:
     // colour with or without depth). Shadow maps, half-size post and the rest are skipped without a D3D call.
     let Some(site) = recorder::current_site(ctx as usize) else { return };
-    let screen = d3d::hooks().screen();
-    if !site.rt0.is_some_and(|t| is_screen(&t, screen)) {
+    let sizes = d3d::hooks().sizes();
+    if !site.rt0.is_some_and(|t| is_full(&t, sizes)) {
         return;
     }
-    let with_depth = site.depth.is_some_and(|t| is_screen(&t, screen));
+    let with_depth = site.depth.is_some_and(|t| is_full(&t, sizes));
     let bound = unsafe { read_bound(ctx) };
     let blend = unsafe { read_blend(ctx) };
     let rec = to_record(ctx as usize, site.index, args, bound, shaders::vs_registry(), shaders::registry());
@@ -578,7 +580,7 @@ fn capture(ctx: Obj, args: DrawArgs) {
 /// The frame boundary after a capture frame: picks the opaque pass of the game's context, aggregates, writes
 /// `draws-<unix>.log`. `frame` is the finished frame of context `ctx` (as the pass dump numbers it).
 /// Does nothing when no capture is armed.
-pub fn finish_frame(n: u64, ctx: usize, frame: &[Pass], screen: (u32, u32)) {
+pub fn finish_frame(n: u64, ctx: usize, frame: &[Pass], sizes: Sizes) {
     if !ARMED.swap(false, Relaxed) {
         return;
     }
@@ -589,15 +591,15 @@ pub fn finish_frame(n: u64, ctx: usize, frame: &[Pass], screen: (u32, u32)) {
     };
     let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     // The pass `draws-<unix>.log` uses, which the effects log leaves out.
-    let opaque = opaque_choice(frame, screen, records.iter().filter(|r| r.ctx == ctx).map(|r| r.pass));
-    let mut msg = match build_log(unix, n, ctx, frame, screen, records, dropped) {
+    let opaque = opaque_choice(frame, sizes, records.iter().filter(|r| r.ctx == ctx).map(|r| r.pass));
+    let mut msg = match build_log(unix, n, ctx, frame, sizes, records, dropped) {
         Ok((text, summary)) => match recorder::write_dump_named("draws", &text) {
             Ok(name) => format!("wrote {name} ({summary})"),
             Err(e) => e,
         },
         Err(e) => e,
     };
-    let fx_msg = match build_fx_log(unix, n, ctx, frame, screen, fx, fx_dropped, opaque) {
+    let fx_msg = match build_fx_log(unix, n, ctx, frame, sizes, fx, fx_dropped, opaque) {
         Ok((text, summary)) => match recorder::write_dump_named("draws-fx", &text) {
             Ok(name) => format!("wrote {name} ({summary})"),
             Err(e) => e,
@@ -611,8 +613,8 @@ pub fn finish_frame(n: u64, ctx: usize, frame: &[Pass], screen: (u32, u32)) {
 
 /// The opaque pass: the classifier's, else the pass with the most captured draws (`passes` = the pass of each
 /// captured draw); None when the classifier fails and nothing was captured.
-fn opaque_choice(frame: &[Pass], screen: (u32, u32), passes: impl Iterator<Item = usize>) -> Option<(usize, String)> {
-    match classify(frame, screen) {
+fn opaque_choice(frame: &[Pass], sizes: impl Into<Sizes>, passes: impl Iterator<Item = usize>) -> Option<(usize, String)> {
+    match classify(frame, sizes) {
         Ok(m) => Some((m.opaque, "classifier".to_string())),
         Err(e) => {
             let mut per: BTreeMap<usize, usize> = BTreeMap::new();
@@ -626,18 +628,19 @@ fn opaque_choice(frame: &[Pass], screen: (u32, u32), passes: impl Iterator<Item 
 }
 
 /// Picks the pass and builds the log text; Ok((text, summary)) or the reason nothing can be written.
-pub fn build_log(unix: u64, frame_no: u64, ctx: usize, frame: &[Pass], screen: (u32, u32), records: Vec<DrawRecord>, dropped: u64) -> Result<(String, String), String> {
+pub fn build_log(unix: u64, frame_no: u64, ctx: usize, frame: &[Pass], sizes: impl Into<Sizes>, records: Vec<DrawRecord>, dropped: u64) -> Result<(String, String), String> {
     let mine: Vec<DrawRecord> = records.into_iter().filter(|r| r.ctx == ctx).collect();
     if mine.is_empty() {
         return Err("no draws captured (no full-size colour+depth pass drew on the game's context)".to_string());
     }
-    let (pass, how) = opaque_choice(frame, screen, mine.iter().map(|r| r.pass)).unwrap_or((0, "fallback_most_draws_(no_draws)".to_string()));
+    let sizes = sizes.into();
+    let (pass, how) = opaque_choice(frame, sizes, mine.iter().map(|r| r.pass)).unwrap_or((0, "fallback_most_draws_(no_draws)".to_string()));
     let sel: Vec<DrawRecord> = mine.into_iter().filter(|r| r.pass == pass).collect();
     if sel.is_empty() {
         return Err(format!("no draws captured in the opaque pass #{pass}"));
     }
     let groups = aggregate(&sel);
-    let header = Header { unix, frame: frame_no, ctx, pass, screen, pass_draws: frame.get(pass).map_or(0, |p| u64::from(p.draws)), dropped, how };
+    let header = Header { unix, frame: frame_no, ctx, pass, screen: sizes.screen, pass_draws: frame.get(pass).map_or(0, |p| u64::from(p.draws)), dropped, how };
     let summary = format!("{} draws in pass #{pass}, {} groups", sel.len(), groups.len());
     Ok((format_log(&header, &groups), summary))
 }
@@ -969,12 +972,12 @@ mod tests {
         assert!(is_armed());
         assert!(status_text().starts_with("capturing"));
         // finish_frame with nothing captured: disarms and explains.
-        finish_frame(1, 0x10, &[], (10, 10));
+        finish_frame(1, 0x10, &[], (10, 10).into());
         assert!(!is_armed());
         assert!(status_text().contains("no draws captured"), "{}", status_text());
         // Not armed: finish_frame is a no-op that keeps the status.
         let before = status_text();
-        finish_frame(2, 0x10, &[], (10, 10));
+        finish_frame(2, 0x10, &[], (10, 10).into());
         assert_eq!(status_text(), before);
     }
 

@@ -1,6 +1,7 @@
 //! `GW2Graphics\config.ini`: simple `key=value` lines. Unknown keys are ignored and bad
 //! values fall back to the defaults; numeric values are clamped to their valid range.
 
+use crate::antialias::{Antialias, DlssMode};
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +89,11 @@ pub struct Config {
     pub smaa_threshold: f32,
     /// CAS-style contrast adaptive sharpening after the AA: 0 = off .. 1.
     pub sharpen_strength: f32,
+    /// DLAA (`docs/dlaa-dlss.md`): a switch of its own, it works with `enabled` off.
+    pub dlaa: bool,
+    /// DLSS, of the same kind; it wins when both are on.
+    pub dlss: bool,
+    pub dlss_mode: DlssMode,
     /// Auto exposure (eye adaptation) strength: 0 = off (bit-identical) .. 1; slope of the compensation (`docs/exposure.md`).
     pub autoexp_strength: f32,
     /// Mid-grey the auto exposure aims the log-average scene luminance at (linear, 1 = SDR white).
@@ -233,6 +239,9 @@ impl Default for Config {
             smaa: true,
             smaa_threshold: 0.1,
             sharpen_strength: 0.3,
+            dlaa: false,
+            dlss: false,
+            dlss_mode: DlssMode::Quality,
             autoexp_strength: 0.5,
             autoexp_target: 0.20,
             autoexp_range: 0.7,
@@ -335,6 +344,11 @@ impl Config {
         self.grade_highlights = g.highlights;
     }
 
+    /// Which of DLAA and DLSS the file asks for.
+    pub fn antialias(&self) -> Antialias {
+        Antialias::of(self.dlaa, self.dlss, self.dlss_mode)
+    }
+
     pub fn parse(text: &str) -> Config {
         let mut c = Config::default();
         let d = Config::default();
@@ -421,6 +435,9 @@ impl Config {
                 "smaa" => c.smaa = flag(v, d.smaa),
                 "smaa_threshold" => c.smaa_threshold = num(v, 0.02, 0.5, d.smaa_threshold),
                 "sharpen_strength" => c.sharpen_strength = num(v, 0.0, 1.0, d.sharpen_strength),
+                "dlaa" => c.dlaa = flag(v, d.dlaa),
+                "dlss" => c.dlss = flag(v, d.dlss),
+                "dlss_mode" => c.dlss_mode = DlssMode::parse(v).unwrap_or(d.dlss_mode),
                 "autoexp_strength" => c.autoexp_strength = num(v, 0.0, 1.0, d.autoexp_strength),
                 "autoexp_target" => c.autoexp_target = num(v, 0.05, 0.6, d.autoexp_target),
                 "autoexp_range" => c.autoexp_range = num(v, 0.0, 2.0, d.autoexp_range),
@@ -684,6 +701,13 @@ impl Config {
                 "smaa_threshold={}\n",
                 "sharpen_strength={}\n",
                 "\n",
+                "# DLAA and DLSS (docs/dlaa-dlss.md), NVIDIA RTX only, with nvngx_dlss.dll in the GW2Graphics folder; 0 = off (default). dlaa=1 smooths the edges at full resolution.\n",
+                "# dlss=1 draws the scene smaller and rebuilds it (it wins if both are 1); dlss_mode = quality (default), balanced or performance. Both work with enabled=false.\n",
+                "# In the game's graphics options Antialiasing has to be None; for DLAA also Render Sampling Native. Until then they rest.\n",
+                "dlaa={}\n",
+                "dlss={}\n",
+                "dlss_mode={}\n",
+                "\n",
                 "# Exposure (docs/exposure.md), on the 3D scene before the UI: autoexp_strength 0..1 (0.5 = default, 0 = off) is eye adaptation towards a mid-grey,\n",
                 "# autoexp_target 0.05..0.6 (0.2 = default; the linear log-average luminance it aims at, 1 = SDR white), autoexp_range 0..2 EV (0.7 = default; the biggest\n",
                 "# change either way, brightening is also capped at +1 EV), adapt_up / adapt_down 0.05..20 s (0.6 / 1.8 = default; time constants when the scene gets\n",
@@ -744,7 +768,7 @@ impl Config {
                 "photo_key={}\n",
                 "photo_hide_ui={}\n",
             ),
-            self.enabled, hdr, fmt, self.paper_white_nits, self.peak_nits, self.bloom_strength, self.highlight_boost, self.ao_strength, self.ao_radius, self.halo_strength, self.halo_radius, self.ssr_strength, self.ssr_range, self.ssr_classes, self.ssr_smart, self.ssr_hue_filter, self.ssr_flatness, self.ssr_water_boost, self.water_depth_look, self.ssr_matte_cut, self.shafts_strength, self.shafts_length, self.contact_strength, self.contact_length, self.contact_sun, self.aerial_strength, self.aerial_distance, self.depth_unit, self.fur_strength, self.fur_ps, self.fur_vs, self.fur_min_vcb, self.fur_debug as u8, self.fur_uv, self.fur_occlusion, self.fur_amp, self.fur_scale, self.fur_length, self.fur_detail, self.fur_rim, self.fur_sss, self.rim_strength, self.rim_width, self.subsurface_strength, self.rim_ps, self.rim_min_vcb, self.rim_debug as u8, self.aniso_level, self.aniso_filters, self.mip_bias, self.smaa as u8, self.smaa_threshold, self.sharpen_strength, self.autoexp_strength, self.autoexp_target, self.autoexp_range, self.adapt_up, self.adapt_down, self.localtone_strength, self.lens_strength, self.lens_threshold, self.lens_ghost, self.lens_streak_length, self.lens_max_size, self.lens_color_reject, self.grade_preset, self.grade_saturation, self.grade_contrast, self.grade_temperature, self.grade_tint, self.grade_vibrance, self.grade_shadows, self.grade_highlights, self.grade_lut, self.grade_lut_strength, self.overlay_key, self.debug_capture_seconds, self.debug_compare as u8, self.debug_hot_reload as u8, self.photo_key, self.photo_hide_ui as u8
+            self.enabled, hdr, fmt, self.paper_white_nits, self.peak_nits, self.bloom_strength, self.highlight_boost, self.ao_strength, self.ao_radius, self.halo_strength, self.halo_radius, self.ssr_strength, self.ssr_range, self.ssr_classes, self.ssr_smart, self.ssr_hue_filter, self.ssr_flatness, self.ssr_water_boost, self.water_depth_look, self.ssr_matte_cut, self.shafts_strength, self.shafts_length, self.contact_strength, self.contact_length, self.contact_sun, self.aerial_strength, self.aerial_distance, self.depth_unit, self.fur_strength, self.fur_ps, self.fur_vs, self.fur_min_vcb, self.fur_debug as u8, self.fur_uv, self.fur_occlusion, self.fur_amp, self.fur_scale, self.fur_length, self.fur_detail, self.fur_rim, self.fur_sss, self.rim_strength, self.rim_width, self.subsurface_strength, self.rim_ps, self.rim_min_vcb, self.rim_debug as u8, self.aniso_level, self.aniso_filters, self.mip_bias, self.smaa as u8, self.smaa_threshold, self.sharpen_strength, self.dlaa as u8, self.dlss as u8, self.dlss_mode.name(), self.autoexp_strength, self.autoexp_target, self.autoexp_range, self.adapt_up, self.adapt_down, self.localtone_strength, self.lens_strength, self.lens_threshold, self.lens_ghost, self.lens_streak_length, self.lens_max_size, self.lens_color_reject, self.grade_preset, self.grade_saturation, self.grade_contrast, self.grade_temperature, self.grade_tint, self.grade_vibrance, self.grade_shadows, self.grade_highlights, self.grade_lut, self.grade_lut_strength, self.overlay_key, self.debug_capture_seconds, self.debug_compare as u8, self.debug_hot_reload as u8, self.photo_key, self.photo_hide_ui as u8
         )
     }
 
@@ -1244,6 +1268,9 @@ subsurface_strength=nan");
             smaa: false,
             smaa_threshold: 0.2,
             sharpen_strength: 0.6,
+            dlaa: true,
+            dlss: true,
+            dlss_mode: DlssMode::Balanced,
             autoexp_strength: 0.75,
             autoexp_target: 0.3,
             autoexp_range: 1.25,
@@ -1398,6 +1425,21 @@ subsurface_strength=nan");
         }
         let back = Config::parse(&t);
         assert_eq!((back.aniso_level, back.mip_bias, back.smaa, back.smaa_threshold, back.sharpen_strength), (4, -0.5, false, 0.25, 0.5));
+    }
+
+    #[test]
+    fn dlaa_and_dlss_are_off_until_asked_for() {
+        assert_eq!(Config::default().antialias(), Antialias::Off);
+        assert_eq!(Config::parse("enabled=1").antialias(), Antialias::Off, "a config of an older version");
+        assert_eq!(Config::parse("dlaa=1").antialias(), Antialias::Dlaa);
+        assert_eq!(Config::parse("dlss=on\ndlss_mode= Performance").antialias(), Antialias::Dlss(DlssMode::Performance));
+        assert_eq!(Config::parse("dlaa=1\ndlss=1").antialias(), Antialias::Dlss(DlssMode::Quality), "DLSS wins");
+        assert_eq!(Config::parse("dlaa=maybe\ndlss=2\ndlss_mode=ultra").antialias(), Antialias::Off);
+        assert_eq!(Config::parse("dlss=1\ndlss_mode=ultra").antialias(), Antialias::Dlss(DlssMode::Quality));
+        for mode in DlssMode::ALL {
+            let c = Config { dlss: true, dlss_mode: mode, ..Config::default() };
+            assert_eq!(Config::parse(&c.to_ini()), c);
+        }
     }
 
     #[test]

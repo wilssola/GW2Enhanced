@@ -658,9 +658,21 @@ unsafe fn grab_inner(ctx: Obj) {
         if srv.is_null() {
             return;
         }
-        let tex = crate::ao::texture_of(srv);
+        grab_view(ctx, srv);
         release(srv);
-        let Some((res, d)) = tex else { return };
+    }
+}
+
+/// The same with a picture at hand (what DLAA or DLSS made, `antialias.rs`). Nothing happens when no copy is armed.
+///
+/// # Safety
+/// `ctx`: the game's live immediate context; `srv`: a live shader resource view on its device.
+pub(crate) unsafe fn grab_view(ctx: Obj, srv: Obj) {
+    if !scene_wanted() {
+        return;
+    }
+    unsafe {
+        let Some((res, d)) = crate::ao::texture_of(srv) else { return };
         let ok = d.samples == 1 && d.array == 1 && d.mips == 1 && d.width >= 320 && d.height >= 200 && matches!(d.format, 10 | 28 | 29 | 87 | 91);
         if !ok {
             release(res);

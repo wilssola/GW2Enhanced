@@ -60,7 +60,8 @@ how far the large levels reach. No Karis weighting: a Karis average removes isol
 a small lamp; the per-pixel clamp of 8 and the 8x8 tent do the firefly protection instead.
 
 The pipeline state is saved and restored by `StateGuard` (the same guard as the AO), t7 is freed before the first
-draw. Targets are recreated when the scene size changes. Shaders are compiled once on a background thread
+draw. Targets are recreated when the size of the scene on the screen changes; a scene DLSS has drawn smaller is read
+as if it were enlarged, so the halo keeps its size. Shaders are compiled once on a background thread
 (`gw2g-halo-compile`); until then the halo is skipped.
 
 ## Parameters

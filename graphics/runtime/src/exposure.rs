@@ -279,14 +279,15 @@ pub fn light_cb(autoexp: bool, local: bool) -> [[f32; 4]; 2] {
     [[if autoexp { 1.0 } else { 0.0 }, if local { local_strength() * LOCAL_GAIN } else { 0.0 }, LOCAL_KNEE, 0.0], [0.0; 4]]
 }
 
-/// The four constant vectors of `exposure.hlsl` (see its header).
-pub fn cb_values(dt: f32, reset: bool, sdr: bool) -> [[f32; 4]; 4] {
+/// The five constant vectors of `exposure.hlsl` (see its header).
+pub fn cb_values(on_screen: (u32, u32), dt: f32, reset: bool, sdr: bool) -> [[f32; 4]; 5] {
     let (down, up) = ev_limits(range());
     [
         [target(), down, up, strength()],
         [adapt_up(), adapt_down(), dt, if reset { 1.0 } else { 0.0 }],
         [CENTER_WEIGHT, if sdr { 1.0 } else { 0.0 }, TOP_REJECT, 0.0],
         [BLUR_SIGMA_EV, 0.0, 0.0, 0.0],
+        [on_screen.0 as f32, on_screen.1 as f32, 0.0, 0.0],
     ]
 }
 
@@ -461,7 +462,7 @@ impl Exposure {
             }
             let create_buffer: unsafe extern "system" fn(Obj, *const [u32; 6], *const c_void, *mut Obj) -> i32 = std::mem::transmute(vfn(device, vt::DEV_CREATE_BUFFER));
             // D3D11_BUFFER_DESC { ByteWidth, Usage = DYNAMIC, BindFlags = CONSTANT_BUFFER, CPUAccessFlags = WRITE, MiscFlags, StructureByteStride }
-            if create_buffer(device, &[64, 2, 4, 0x10000, 0, 0], std::ptr::null(), &mut e.cb) < 0 || e.cb.is_null() {
+            if create_buffer(device, &[80, 2, 4, 0x10000, 0, 0], std::ptr::null(), &mut e.cb) < 0 || e.cb.is_null() {
                 log!("exposure: could not create the constant buffer");
                 return None;
             }
@@ -506,7 +507,7 @@ impl Exposure {
             }
         }
         self.size = size;
-        log!("exposure: targets for scene {}x{}: levels {:?}", size.0, size.1, self.lv.iter().take(3).map(|l| l.size).collect::<Vec<_>>());
+        log!("exposure: targets for {}x{} on the screen: levels {:?}", size.0, size.1, self.lv.iter().take(3).map(|l| l.size).collect::<Vec<_>>());
         true
     }
 
@@ -557,15 +558,15 @@ impl Exposure {
         self.state[self.cur].tex
     }
 
-    /// Runs the draws from `scene_srv` (gamma ~2.0 colour of size `scene` = (w, h)) and the optional linear `depth`
+    /// Runs the draws from `scene_srv` (gamma ~2.0 colour, `on_screen` = the size it has on the screen) and the optional linear `depth`
     /// (R32_FLOAT). All pipeline state touched is restored. False when something failed before the first draw.
     ///
     /// # Safety
     /// All pointers must be live objects of the device this was created on.
-    pub unsafe fn run(&mut self, dev: Obj, ctx: Obj, scene_srv: Obj, scene: (u32, u32), depth: Option<Obj>, p: &RunParams) -> bool {
+    pub unsafe fn run(&mut self, dev: Obj, ctx: Obj, scene_srv: Obj, on_screen: (u32, u32), depth: Option<Obj>, p: &RunParams) -> bool {
         let _ig = IgnoreScope::new();
         unsafe {
-            if !self.ensure_levels(dev, scene) || !self.ensure_depth_srv(dev, depth) {
+            if !self.ensure_levels(dev, on_screen) || !self.ensure_depth_srv(dev, depth) {
                 return false;
             }
             let _state = StateGuard::save(ctx);
@@ -596,7 +597,7 @@ impl Exposure {
             set_srv(ctx, BASE_SLOT, 1, &nul);
 
             let (cbuf, depth_srv, vs) = (self.cb, self.depth_srv, self.vs);
-            let base_cb = cb_values(p.dt, p.reset, p.sdr);
+            let base_cb = cb_values(on_screen, p.dt, p.reset, p.sdr);
             let write_cb = |blur: (f32, f32, f32)| -> bool {
                 let mut mapped: [usize; 3] = [0; 3]; // D3D11_MAPPED_SUBRESOURCE { pData, RowPitch, DepthPitch }
                 if map(ctx, cbuf, 0, 4 /* WRITE_DISCARD */, 0, &mut mapped) < 0 || mapped[0] == 0 {
@@ -604,7 +605,7 @@ impl Exposure {
                 }
                 let mut v = base_cb;
                 v[3] = [BLUR_SIGMA_EV, blur.0, blur.1, blur.2];
-                *(mapped[0] as *mut [[f32; 4]; 4]) = v;
+                *(mapped[0] as *mut [[f32; 4]; 5]) = v;
                 unmap(ctx, cbuf, 0);
                 true
             };
@@ -645,7 +646,7 @@ impl Exposure {
             pass(&self.lv[1], self.ps_down_lin, self.lv[0].srv, nul, false, false);
             pass(&self.lv[2], self.ps_down_log, self.lv[1].srv, nul, false, false);
             if p.local {
-                // 4: edge-aware blur, horizontal then vertical (step 2 texels, 13 taps: reach 12 texels = 192 px of the scene).
+                // 4: edge-aware blur, horizontal then vertical (step 2 texels, 13 taps: reach 12 texels = 192 px of the screen).
                 if !write_cb((2.0, 0.0, 0.0)) {
                     return false;
                 }
@@ -883,7 +884,7 @@ unsafe fn run_frame(ctx: Obj, dev: Obj, want_ae: bool, want_lt: bool, bad_scene:
                 CUR.fetch_or(SEEN_SDR, Relaxed);
             }
             let p = RunParams { autoexp: want_ae, local: want_lt, dt, reset, sdr };
-            let ok = ex.run(dev, ctx, scene_srv, (d.width, d.height), depth, &p);
+            let ok = ex.run(dev, ctx, scene_srv, crate::d3d::hooks().size_on_screen((d.width, d.height)), depth, &p);
             release(scene_srv);
             if !ok {
                 log_once(no_run, || "exposure: the targets, the depth view or the constants could not be set up; frame left untouched".to_string());
@@ -1134,11 +1135,12 @@ mod tests {
         set_adapt_up(0.6);
         set_adapt_down(1.8);
         set_local_strength(0.4);
-        let c = cb_values(0.016, false, true);
+        let c = cb_values((2560, 1440), 0.016, false, true);
         assert_eq!(c[0], [0.2, 2.0, 1.0, 0.5]);
         assert_eq!(c[1], [0.6, 1.8, 0.016, 0.0]);
         assert_eq!(c[2], [CENTER_WEIGHT, 1.0, TOP_REJECT, 0.0]);
-        assert_eq!(cb_values(0.1, true, false)[1][3], 1.0);
+        assert_eq!(cb_values((2560, 1440), 0.1, true, false)[1][3], 1.0);
+        assert_eq!(c[4], [2560.0, 1440.0, 0.0, 0.0]);
         assert!(c.iter().flatten().all(|v| v.is_finite()));
         let l = light_cb(true, true);
         assert_eq!(l[0][0], 1.0);

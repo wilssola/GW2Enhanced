@@ -111,7 +111,7 @@ Every release on the [Releases page](https://github.com/wilssola/GW2Enhanced/rel
 | `GW2Enhanced-Translation-CUDA-<version>.zip` | only the translation, translator on NVIDIA cards (CUDA) |
 | `GW2Enhanced-Translation-DirectML-<version>.zip` | only the translation, translator on any DirectX 12 card (AMD, Intel, NVIDIA) |
 | `GW2Enhanced-Textures-<version>.zip` | only the HD textures runtime (the pack itself is a separate download, see below) |
-| `GW2Enhanced-Graphics-<version>.zip` | only the graphics |
+| `GW2Enhanced-Graphics-<version>.zip` | only the graphics, with NVIDIA's library for DLAA and DLSS |
 | `SHA256SUMS.txt` | the SHA-256 of every file above |
 
 Each release also has a build provenance attestation: GitHub signs which commit and which workflow run produced every
@@ -234,8 +234,9 @@ The Graphics feature works **inside the game's own renderer**. It hooks the Dire
 its passes, and works between them: it sees the scene and the engine's own depth buffer **before the UI is drawn**,
 so its effects never touch the interface and use real scene depth. It makes **real HDR** possible by creating the
 scene's render targets as 16-bit floating point instead of 8 bits, so fire, spells and the sun can be brighter than
-white all the way to an HDR monitor. It needs **no neural network** and no vendor-specific API: plain Direct3D 11
-shaders, on any graphics card the game runs on. Every effect has its own switch, and it is designed to run next to
+white all the way to an HDR monitor. The effects need **no neural network** and no vendor-specific API: plain Direct3D 11
+shaders, on any graphics card the game runs on. The one exception is optional and off by default: [DLAA and
+DLSS](graphics/docs/dlaa-dlss.md) for NVIDIA RTX cards. Every effect has its own switch, and it is designed to run next to
 ReShade.
 
 | | GW2 Enhanced Graphics | [ReShade](https://reshade.me) (presets such as [Elora's](https://alteredm1nd.github.io/gw2-reshade-eloras-personal-presets)) | [RenoDX](https://github.com/clshortfuse/renodx) | [GW2Hook](https://04348.github.io/Gw2Hook) | [d912pxy](https://github.com/megai2/d912pxy) | [NVIDIA DLSS 5](https://www.nvidia.com/en-us/geforce/news/dlss-5-3d-guided-neural-rendering/) |
@@ -258,7 +259,8 @@ Notes on the table:
   DirectX 9 renderer ([ArenaNet, system requirements](https://guildwars2.com/en/news/guild-wars-2-minimum-system-requirements-update)).
 - DLSS 5 (announced March 2026) is an AI model that adds lighting and material detail at the end of the pipeline,
   from a frame's colour and motion vectors plus engine data; game developers must build it in, and it needs a
-  GeForce RTX 50 series card. GW2 has no native DLSS or FSR upscaling. GW2 Enhanced does not upscale and does not use
+  GeForce RTX 50 series card. GW2 has no native DLSS or FSR upscaling. The optional [DLAA and DLSS](graphics/docs/dlaa-dlss.md)
+  of GW2 Enhanced are another thing: antialiasing and upscaling, on any GeForce RTX card. Nothing else of the graphics uses
   AI at run time.
 - Performance: the extra passes are small (most effects are estimated well under a millisecond at 3440x1440 on a
   mid-range GPU; in-game profiling is still to be done), and an effect switched off (strength 0) adds no passes at all.
@@ -282,8 +284,8 @@ DirectML runtimes, fetched by the scripts in `translated/scripts`. The translati
 
 `.\scripts\package.ps1 [-Version 1.2.0] [-Package Graphics,...]` builds the release zips of the table above in
 `dist\`. It needs neither Git LFS nor anything installed by hand except Rust, Visual Studio with C++ and, for the
-CUDA and DirectML packages, [uv](https://docs.astral.sh/uv/): the runtimes, cuBLAS and the small model are
-downloaded (pinned, SHA-256 checked) and the big model is converted from Hugging Face. CI
+CUDA and DirectML packages, [uv](https://docs.astral.sh/uv/): the runtimes, cuBLAS, NVIDIA's DLSS
+library and the small model are downloaded (pinned, SHA-256 checked) and the big model is converted from Hugging Face. CI
 ([`ci.yml`](.github/workflows/ci.yml)) builds and tests every push and pull request; pushing a tag `v<version>`
 (or running [`release.yml`](.github/workflows/release.yml) by hand) publishes a release.
 
